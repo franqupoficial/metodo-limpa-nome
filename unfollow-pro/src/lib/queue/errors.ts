@@ -13,3 +13,11 @@ export class FatalJobError extends Error {
     this.name = "FatalJobError";
   }
 }
+
+/** O job deve aguardar (ex.: fila do usuário pausada, sessão expirada) sem consumir tentativa. */
+export class PauseJobError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PauseJobError";
+  }
+}

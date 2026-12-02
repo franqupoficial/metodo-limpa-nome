@@ -143,3 +143,36 @@ test("lista de usernames: texto livre, links e CSVs (inclusive os exportados pel
   assert.deepEqual(parseUsernameList(segmentCsv).usernames, ["loja"]);
   assert.equal(parseUsernameList("a b c d", 2).usernames.length, 2);
 });
+
+test("relacionamentos: mútuos, não seguem de volta, fãs, novos e perdidos", async () => {
+  const { classifyRelationships } = await import("../src/lib/analysis/relationships");
+  const r = classifyRelationships({ followers: ["a", "b", "f"], following: ["a", "b", "c"] }, { followers: ["a", "x", "b"] });
+  assert.deepEqual(r.mutual, ["a", "b"]);
+  assert.deepEqual(r.notFollowingBack, ["c"]);
+  assert.deepEqual(r.fans, ["f"]);
+  assert.deepEqual(r.newFollowers, ["f"]);
+  assert.deepEqual(r.lostFollowers, ["x"]);
+  const first = classifyRelationships({ followers: [], following: ["a"] });
+  assert.equal(first.newFollowers, null, "sem importação anterior não se inventa histórico");
+});
+
+test("criptografia de tokens e tradução de erros da API oficial", async () => {
+  process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 1).toString("base64");
+  const { encrypt, decrypt } = await import("../src/lib/crypto");
+  const enc = encrypt("token-secreto");
+  assert.ok(!enc.includes("token-secreto"));
+  assert.notEqual(encrypt("token-secreto"), enc, "IV aleatório");
+  assert.equal(decrypt(enc), "token-secreto");
+  const parts = enc.split(".");
+  parts[3] = Buffer.from("adulterado").toString("base64");
+  assert.throws(() => decrypt(parts.join(".")));
+
+  const { mapMetaError, SessionExpiredError } = await import("../src/lib/instagram-api/errors");
+  const { RestrictionError, FatalJobError } = await import("../src/lib/queue/errors");
+  assert.ok(mapMetaError(400, { error: { code: 190, message: "expired" } }) instanceof SessionExpiredError);
+  assert.ok(mapMetaError(400, { error: { code: 4, message: "limit" } }) instanceof RestrictionError);
+  assert.ok(mapMetaError(429, null) instanceof RestrictionError);
+  assert.ok(mapMetaError(403, { error: { code: 10, message: "perm" } }) instanceof RestrictionError);
+  assert.ok(mapMetaError(400, { error: { code: 100, message: "bad" } }) instanceof FatalJobError);
+  assert.ok(!(mapMetaError(502, null) instanceof FatalJobError));
+});

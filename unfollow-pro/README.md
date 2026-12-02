@@ -1,7 +1,7 @@
-# UNFOLLOW PRO — MVP 0.1
+# UNFOLLOW PRO — 0.2
 
-SaaS para gestão de follow/unfollow no Instagram: identifica com precisão quem não segue você de volta, organiza a revisão
-dessas contas e permite montar segmentos de perfis por nicho.
+SaaS para gestão de follow/unfollow no Instagram: conexão oficial da conta, classificação completa dos relacionamentos,
+fila de ações de follow/unfollow com execução assistida e confirmação pelos dados oficiais, segmentos por nicho e dashboard.
 
 **Princípios:** nenhuma senha do Instagram é solicitada; nenhuma API não oficial é usada; nenhuma ação é simulada.
 Tudo o que depende de autorização externa está documentado em [Integrações](#integrações).
@@ -13,51 +13,71 @@ App independente dentro deste repositório: não compartilha código, dependênc
 | Módulo | O que faz |
 | --- | --- |
 | Conta | Cadastro, login e logout. Senha com bcrypt; sessão por cookie httpOnly com token guardado como hash SHA-256; bloqueio após 8 tentativas falhas em 15 min. |
-| Importação | Lê os arquivos oficiais de "Baixar suas informações" (JSON, HTML ou o `.zip`) **no navegador**; envia ao servidor apenas usernames, que são revalidados. Rejeita arquivos inválidos, outras listas do Instagram e duplicados. |
-| Não seguem de volta | Comparação exata seguindo × seguidores. Painel de revisão com status **Pendente / Manter / Deixei de seguir**, busca, seleção em massa, link do perfil e exportação CSV. |
-| Reimportação | A cada nova importação: perfis que saíram da lista são retirados; "Deixei de seguir" que ainda aparece em seguindo volta para pendente; "Manter" é preservado; novos são contados. |
-| Segmentos | 7 segmentos sugeridos (carros de luxo, empreendedorismo, fitness, odontologia, moda, imóveis, tecnologia) e personalizados. Perfis adicionados por texto, links ou CSV/TXT; status **A avaliar / Seguir / Já segui / Descartado**, notas, filtro, exportação, e indicação real de "você segue" / "segue você" com base na última importação. |
-| Dashboard | Seguidores, seguindo, não seguem de volta, perfis identificados, revisão, segmentos, atividades recentes e status das integrações. |
-| Histórico | Log das operações da conta (retenção de 180 dias). |
-| Monitoramento | Fila de tarefas em PostgreSQL + worker contínuo, com novas tentativas, falha definitiva, recuperação de jobs presos e **pausa automática da integração** diante de restrições. Visível em `/integracoes` para `ADMIN_EMAILS`. |
+| Conexão com o Instagram | OAuth oficial (Business Login for Instagram) para contas Business/Creator. A senha é digitada somente no Instagram; o app guarda apenas o token de longa duração **criptografado (AES-256-GCM)**, renovado automaticamente. Estados: desconectada, conectada, sessão expirada, erro. Sincroniza os totais oficiais (seguidores, seguindo, publicações) a cada 6 h. |
+| Importação | Lê os arquivos oficiais de "Baixar suas informações" (JSON, HTML ou `.zip`) **no navegador**; envia ao servidor apenas usernames, que são revalidados. Rejeita arquivos inválidos, outras listas e duplicados. |
+| Relacionamentos | Classificação automática a cada importação: **não seguem de volta, seguem de volta, você não segue de volta, novos seguidores e deixaram de seguir** (as duas últimas comparando com a importação anterior). Busca, seleção individual/múltipla, exportação CSV, adicionar a segmento e enfileirar follow/unfollow. |
+| Não seguem de volta | Revisão com status Pendente / Manter / Deixei de seguir, preservada entre importações, e enfileiramento de unfollow. |
+| Ações (follow/unfollow) | Fila persistente por usuário: seleção individual/múltipla a partir de relacionamentos, revisão e segmentos; **proteção contra duplicadas e conflitos** (índice único por perfil); descarte do que já está refletido nos dados; execução assistida (abrir perfil → executar no Instagram → registrar); adiar, cancelar, recolocar na fila, **pausar e retomar**; log individual por ação; **confirmação automática pela importação seguinte** (Confirmada / Não confirmada). |
+| Motor de execução | Fila em PostgreSQL + worker: tentativas controladas com espera exponencial, estados QUEUED/PAUSED/RUNNING/DONE/FAILED/CANCELLED, recuperação de jobs e ações interrompidas, pausa da integração diante de limites/restrições, pausa da fila do usuário e marcação de conexão expirada quando a sessão autorizada expira. Pronto para executores automáticos autorizados. |
+| Segmentos | 7 sugeridos + personalizados; perfis por texto, links ou CSV; status A avaliar / Seguir / Já segui / Descartado, notas, relação real com a conta e enfileiramento de follow/unfollow (o status vira "Já segui" ao executar). |
+| Dashboard | Seguidores, seguindo, não seguem de volta, novos seguidores, ações pendentes/concluídas/falhas, perfis em segmentos, seguidores recentes, histórico de execução, estado da conexão e resumo de relacionamentos. |
+| Histórico e monitoramento | Log das operações da conta (180 dias) e painel da fila em `/integracoes` para `ADMIN_EMAILS`. |
 
-## Integrações
-
-Situação verificada na documentação oficial da Meta (dez/2026):
+## Integrações e dependências externas
 
 | Necessidade | Meio oficial | Situação no produto |
 | --- | --- | --- |
-| Listas de seguidores/seguindo | Somente pelos arquivos de "Baixar suas informações". A API (Instagram Login, contas Business/Creator) expõe apenas os **totais**. | Importação de arquivos (ativa). |
-| Seguir / deixar de seguir | **Não existe endpoint oficial.** | Execução manual assistida: o usuário age no Instagram e registra; a reimportação confirma. |
-| Descoberta de perfis por nicho | Hashtag Search exige Facebook Login + aprovação *Public Content Access*, limite de 30 hashtags/7 dias e retorna publicações, não perfis. Business Discovery exige saber o username. | Não implementado. Segmentos são preenchidos pelo usuário. |
-| Conexão de conta (OAuth Meta) | Disponível, mas não entrega listas nem ações. | Não implementado por decisão de produto (não exibir conexão sem utilidade). |
+| Listas de seguidores/seguindo | Somente pelos arquivos de "Baixar suas informações". A API não fornece listas. | Importação de arquivos (ativa). |
+| Conexão da conta e totais oficiais | Business Login for Instagram (`instagram_business_basic`), contas Business/Creator. | **Implementado.** Depende de app na Meta + variáveis `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`, `TOKEN_ENCRYPTION_KEY`, `APP_URL`. Em produção, o app precisa passar pela revisão da Meta para contas que não sejam testadoras. |
+| Seguir / deixar de seguir | **Não existe endpoint oficial.** | Execução assistida (ativa) + motor automático pronto, sem executor registrado. Nenhuma ação é simulada. |
+| Descoberta de perfis por nicho | Hashtag Search exige aprovação *Public Content Access* e retorna publicações, não perfis. | Não implementado; segmentos são preenchidos pelo usuário. |
 
-### Como adicionar uma integração autorizada no futuro
+### Configurar a conexão oficial
+
+1. Em developers.facebook.com, crie um app (tipo Business) e adicione o produto **Instagram → API setup with Instagram login**.
+2. Em *Business login settings*, cadastre a URL de redirecionamento `https://SEU_DOMINIO/api/instagram/callback`.
+3. Copie *Instagram app ID* e *Instagram app secret* para `INSTAGRAM_APP_ID` e `INSTAGRAM_APP_SECRET`; gere `TOKEN_ENCRYPTION_KEY` com `openssl rand -base64 32`.
+4. Enquanto o app estiver em modo de desenvolvimento, adicione as contas como *Instagram testers*. Para clientes, solicite *Advanced Access* para `instagram_business_basic` na revisão do app.
+5. Reinicie `unfollow-web` e `unfollow-worker`. A tela **Conexão** passa a exibir "Conectar Instagram".
+
+### Adicionar um executor automático autorizado
 
 1. Implemente `RelationshipActionExecutor` (`src/lib/integrations/actions.ts`) em `src/lib/integrations/<provedor>/`.
-2. Registre-o em `EXECUTORS` e descreva-o em `INTEGRATIONS` (`src/lib/integrations/registry.ts`) com status `active`.
-3. Enfileire ações como jobs `relationship.action` com `provider = <chave>`. Lance `RestrictionError` diante de limite de uso,
-   bloqueio ou permissão revogada: a integração é pausada até reativação manual. **Nunca contorne limites.**
+2. Chame `registerExecutor()` na inicialização do app e do worker e descreva-o em `src/lib/integrations/registry.ts`.
+3. Novas ações passam a ser `AUTOMATIC`, viram jobs `relationship.action` e herdam tentativas, pausa/retomada, cancelamento,
+   logs, recuperação e confirmação. Lance `SessionExpiredError` (sessão expirada), `RestrictionError` (limite/bloqueio/
+   verificação — pausa a integração) ou `FatalJobError`. **Nunca contorne limites ou verificações.**
 
-Hoje, um job `relationship.action` falha de forma definitiva com "Nenhuma integração oficial disponível" — sem simulação.
+### Como as ações são confirmadas
+
+A exportação do Instagram é gerada no momento do pedido. A cada importação, ações "aguardando confirmação" viram
+**Confirmada** se os dados refletem o resultado e **Não confirmada** se não refletem (podem ser recolocadas na fila).
+Ações pendentes que os dados já mostram como feitas são confirmadas sem execução.
 
 ## Arquitetura
 
 ```
-prisma/schema.prisma        User, Session, ImportBatch, ReviewItem, Segment, SegmentProfile, Job, IntegrationState, ActivityLog
+prisma/schema.prisma        User, Session, InstagramConnection, ImportBatch, ReviewItem, RelationshipAction, ActionEvent,
+                            Segment, SegmentProfile, Job, IntegrationState, ActivityLog
 src/app/                    páginas (App Router) e server actions por área
   (auth)/                   entrar, cadastro
-  (app)/                    dashboard, importar, resultados, segmentos, segmentos/[id], atividades, integracoes
+  (app)/                    dashboard, acoes, relacoes, resultados, segmentos, segmentos/[id], importar, conexao,
+                            atividades, integracoes
+  api/instagram/            connect e callback do OAuth oficial
   api/health/               verificação de saúde (banco)
 src/components/             UI
 src/lib/
   instagram/                parser dos arquivos oficiais, usernames, listas coladas/CSV
   import/                   leitura de arquivos/ZIP no navegador e validação (duplicados, inválidos)
-  analysis/                 comparação e filtros (puro, sem banco)
+  analysis/                 comparação, classificação de relacionamentos e filtros (puro, sem banco)
+  actions/                  motor de ações de follow/unfollow (fila, confirmação, job automático)
+  connection/ instagram-api/  OAuth oficial, cliente da API, tradução de erros, sincronização
+  crypto.ts                 AES-256-GCM para tokens
+  relationships/            relacionamentos a partir das importações
   export/                   CSV
   auth/                     senha, sessão, administradores
   imports/ review/ segments/ dashboard/   serviços de domínio (banco)
-  integrations/             registro de capacidades e contrato de executores
+  integrations/             registro de capacidades (dinâmico) e contrato/registro de executores
   queue/ jobs/              fila, disjuntor por integração e tarefas
 worker/index.ts             worker contínuo
 deploy/                     systemd (web e worker) e Nginx

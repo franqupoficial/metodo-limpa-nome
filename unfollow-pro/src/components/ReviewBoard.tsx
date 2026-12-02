@@ -5,6 +5,7 @@ import { setReviewStatusAction } from "@/app/(app)/resultados/actions";
 import { csvFileName, rowsToCsv } from "@/lib/export/csv";
 import { downloadText } from "@/lib/export/download";
 import { profileUrl } from "@/lib/instagram/username";
+import { EnqueueButtons, EnqueueNotice, type EnqueueResult } from "./EnqueueBar";
 import { Badge, btn, dateOnly, input, nf } from "./ui";
 
 type Status = "PENDING" | "KEEP" | "UNFOLLOWED";
@@ -32,6 +33,7 @@ export function ReviewBoard({ initial }: { initial: ReviewRow[] }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [limit, setLimit] = useState(PAGE);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<EnqueueResult | null>(null);
   const [pending, start] = useTransition();
 
   const counts = useMemo(() => {
@@ -113,6 +115,15 @@ export function ReviewBoard({ initial }: { initial: ReviewRow[] }) {
           {selected.size > 0 ? (
             <>
               <span className="text-sm text-muted">{nf.format(selected.size)} selecionado(s)</span>
+              <EnqueueButtons
+                usernames={rows.filter((r) => selected.has(r.id)).map((r) => r.username)}
+                types={["UNFOLLOW"]}
+                source="REVIEW"
+                onResult={(r) => {
+                  setNotice(r);
+                  if (r.ok) setSelected(new Set());
+                }}
+              />
               <button type="button" disabled={pending} onClick={() => apply([...selected], "UNFOLLOWED")} className={btn.secondary}>
                 Deixei de seguir
               </button>
@@ -131,6 +142,7 @@ export function ReviewBoard({ initial }: { initial: ReviewRow[] }) {
         </div>
       </div>
       {error && <p className="mx-4 mb-3 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-200">{error}</p>}
+      <EnqueueNotice result={notice} />
 
       {filtered.length === 0 ? (
         <p className="px-4 pb-10 pt-6 text-center text-sm text-muted">

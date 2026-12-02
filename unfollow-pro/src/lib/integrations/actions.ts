@@ -1,17 +1,21 @@
 /**
  * Contrato para executores AUTOMATIZADOS de follow/unfollow.
  *
- * Hoje não há nenhum executor registrado, porque não existe meio oficial para isso. As ações são
- * manuais (o usuário age no Instagram e registra no app). Quando houver uma integração autorizada:
+ * Nenhum executor está registrado em produção: não existe endpoint oficial do Instagram para seguir
+ * ou deixar de seguir. Por isso as ações são criadas em modo MANUAL (o usuário executa no Instagram
+ * com o assistente do app e a próxima importação confirma).
+ *
+ * Quando houver um meio autorizado:
  *  1. implemente `RelationshipActionExecutor` em `integrations/<provedor>/`;
- *  2. registre-o em `EXECUTORS` e no `INTEGRATIONS` (registry.ts) com status "active";
- *  3. as ações passam a ser enfileiradas como jobs `relationship.action` com `provider = executor.key`,
- *     herdando novas tentativas, logs e a pausa automática diante de limites ou restrições (lib/queue).
+ *  2. chame `registerExecutor()` na inicialização (web e worker) e descreva-o em `registry.ts`;
+ *  3. novas ações passam a ser AUTOMATIC e são processadas pelo worker (jobs `relationship.action`),
+ *     com tentativas controladas, pausa/retomada, cancelamento, logs e confirmação.
  */
 
-export type RelationshipActionType = "follow" | "unfollow";
+export type RelationshipActionType = "FOLLOW" | "UNFOLLOW";
 
-export interface RelationshipAction {
+export interface RelationshipActionInput {
+  actionId: string;
   type: RelationshipActionType;
   userId: string;
   username: string;
@@ -21,13 +25,25 @@ export interface RelationshipActionExecutor {
   key: string;
   supports: RelationshipActionType[];
   /**
-   * Deve lançar `RestrictionError` (lib/queue/errors) diante de limite de uso, bloqueio ou permissão
-   * revogada — isso pausa a integração inteira. Nunca deve tentar contornar limites.
+   * Executa a ação de forma idempotente. Lance:
+   *  - `SessionExpiredError` (instagram-api/errors) se a sessão autorizada expirou;
+   *  - `RestrictionError` (queue/errors) diante de limite, bloqueio ou verificação — pausa a integração;
+   *  - `FatalJobError` para erros definitivos.
+   * Nunca tente contornar limites ou verificações.
    */
-  execute(action: RelationshipAction): Promise<void>;
+  execute(action: RelationshipActionInput): Promise<void>;
 }
 
 const EXECUTORS: RelationshipActionExecutor[] = [];
+
+export function registerExecutor(executor: RelationshipActionExecutor) {
+  if (!EXECUTORS.some((e) => e.key === executor.key)) EXECUTORS.push(executor);
+}
+
+export function unregisterExecutor(key: string) {
+  const i = EXECUTORS.findIndex((e) => e.key === key);
+  if (i >= 0) EXECUTORS.splice(i, 1);
+}
 
 export function executorFor(type: RelationshipActionType): RelationshipActionExecutor | null {
   return EXECUTORS.find((e) => e.supports.includes(type)) ?? null;

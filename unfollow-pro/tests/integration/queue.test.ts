@@ -4,7 +4,7 @@ import { db, makeUser, resetDb } from "./helpers";
 import { claimNext, enqueue, ensureRecurring, recoverStaleJobs, resumeIntegration, runJob, type JobHandler } from "../../src/lib/queue/queue";
 import { FatalJobError, RestrictionError } from "../../src/lib/queue/errors";
 import { handlers, RECURRING } from "../../src/lib/jobs";
-import { INTEGRATIONS, providerFor } from "../../src/lib/integrations/registry";
+import { getIntegrations, providerFor } from "../../src/lib/integrations/registry";
 import { executorFor } from "../../src/lib/integrations/actions";
 
 beforeEach(resetDb);
@@ -70,10 +70,10 @@ test("jobs concorrentes não são entregues duas vezes; jobs presos voltam para 
   assert.equal(await recoverStaleJobs(), 5);
 });
 
-test("tarefas recorrentes reais e ação de follow/unfollow sem integração oficial", async () => {
+test("tarefas recorrentes reais não duplicam e executam", async () => {
   await ensureRecurring(RECURRING);
   await ensureRecurring(RECURRING);
-  assert.equal(await db.job.count(), 2, "não duplica agendamentos");
+  assert.equal(await db.job.count(), RECURRING.length, "não duplica agendamentos");
 
   const u = await makeUser();
   await db.session.create({ data: { userId: u.id, tokenHash: "velha", expiresAt: new Date(Date.now() - 1) } });
@@ -81,19 +81,17 @@ test("tarefas recorrentes reais e ação de follow/unfollow sem integração ofi
   let j;
   while ((j = await claimNext("w"))) assert.equal(await runJob(j, handlers), "done");
   assert.equal(await db.session.count(), 0);
-
-  // Sem executor oficial, a ação falha de forma definitiva (sem simulação e sem novas tentativas).
-  assert.equal(executorFor("unfollow"), null);
-  await enqueue("relationship.action", { type: "unfollow", userId: u.id, username: "alguem" });
-  assert.equal(await runJob((await claimNext("w"))!, handlers), "failed");
-  assert.match((await db.job.findFirstOrThrow({ where: { type: "relationship.action" } })).lastError!, /Nenhuma integração oficial/);
   assert.ok(new FatalJobError("x") instanceof Error);
 });
 
-test("registro: nenhuma ação automatizada anunciada como ativa", () => {
+test("registro: sem executor oficial, follow/unfollow são assistidos e nada automático é anunciado", () => {
+  assert.equal(executorFor("UNFOLLOW"), null);
   assert.equal(providerFor("unfollow")?.key, "manual");
   assert.equal(providerFor("follow")?.key, "manual");
   assert.equal(providerFor("follow_lists")?.key, "file-export");
   assert.equal(providerFor("profile_discovery"), null);
-  assert.ok(INTEGRATIONS.filter((i) => i.key.startsWith("meta-")).every((i) => i.status !== "active"));
+  const auto = getIntegrations().find((i) => i.key === "automatic-actions")!;
+  assert.equal(auto.status, "unavailable");
+  const meta = getIntegrations().find((i) => i.key === "meta-instagram-api")!;
+  assert.ok(!meta.capabilities.includes("follow") && !meta.capabilities.includes("follow_lists"));
 });

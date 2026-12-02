@@ -4,6 +4,7 @@ import { db } from "../db";
 import { logActivity } from "../activity";
 import { normalizeUsername, profileUrl } from "../instagram/username";
 import type { Profile } from "../instagram/types";
+import { confirmWithImport } from "../actions/service";
 
 export const MAX_PROFILES_PER_LIST = 200_000;
 
@@ -54,6 +55,10 @@ export interface ImportSummary {
   newSinceLastImport: number;
   noLongerListed: number;
   reopened: number;
+  newFollowers: number | null;
+  lostFollowers: number | null;
+  actionsConfirmed: number;
+  actionsNotConfirmed: number;
 }
 
 /**
@@ -81,6 +86,8 @@ export async function saveImport(userId: string, raw: unknown): Promise<ImportSu
 
   const summary = await db.$transaction(
     async (tx) => {
+      const previousBatch = await tx.importBatch.findFirst({ where: { userId }, orderBy: { createdAt: "desc" }, select: { followers: true } });
+      const previousFollowers = previousBatch ? new Set(previousBatch.followers) : null;
       const previouslyCurrent = new Set(
         (await tx.reviewItem.findMany({ where: { userId, current: true }, select: { username: true } })).map(
           (r) => r.username,
@@ -144,10 +151,23 @@ export async function saveImport(userId: string, raw: unknown): Promise<ImportSu
         newSinceLastImport: nfbNames.filter((u) => !previouslyCurrent.has(u)).length,
         noLongerListed: [...previouslyCurrent].filter((u) => !nfbSet.has(u)).length,
         reopened,
+        newFollowers: previousFollowers ? followers.profiles.filter((p) => !previousFollowers.has(p.username)).length : null,
+        lostFollowers: previousFollowers
+          ? (() => {
+              const now = new Set(followers.profiles.map((p) => p.username));
+              return [...previousFollowers].filter((u) => !now.has(u)).length;
+            })()
+          : null,
+        actionsConfirmed: 0,
+        actionsNotConfirmed: 0,
       };
     },
     { timeout: 60_000 },
   );
+
+  const confirmation = await confirmWithImport(userId, following.profiles.map((p) => p.username));
+  summary.actionsConfirmed = confirmation.confirmed;
+  summary.actionsNotConfirmed = confirmation.notConfirmed;
 
   await logActivity({
     userId,

@@ -7,6 +7,7 @@ import {
 import { csvFileName, rowsToCsv } from "@/lib/export/csv";
 import { downloadText } from "@/lib/export/download";
 import { profileUrl } from "@/lib/instagram/username";
+import { EnqueueButtons, EnqueueNotice, type EnqueueResult } from "../EnqueueBar";
 import { Badge, btn, input, nf } from "../ui";
 
 type Status = "TO_REVIEW" | "TO_FOLLOW" | "FOLLOWED" | "DISCARDED";
@@ -39,6 +40,7 @@ export function SegmentBoard({ segment, rows, hasImport }: Props) {
   const [pending, start] = useTransition();
   const [text, setText] = useState("");
   const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState<EnqueueResult | null>(null);
   const [noteFor, setNoteFor] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -217,6 +219,16 @@ export function SegmentBoard({ segment, rows, hasImport }: Props) {
             {selected.size > 0 ? (
               <>
                 <span className="text-sm text-muted">{nf.format(selected.size)} selecionado(s)</span>
+                <EnqueueButtons
+                  usernames={rows.filter((r) => selected.has(r.id)).map((r) => r.username)}
+                  types={["FOLLOW", "UNFOLLOW"]}
+                  source="SEGMENT"
+                  segmentId={segment.id}
+                  onResult={(r) => {
+                    setNotice(r);
+                    if (r.ok) setSelected(new Set());
+                  }}
+                />
                 <select
                   aria-label="Alterar status"
                   disabled={pending}
@@ -270,6 +282,7 @@ export function SegmentBoard({ segment, rows, hasImport }: Props) {
             )}
           </div>
         </div>
+        <EnqueueNotice result={notice} />
         {!hasImport && rows.length > 0 && (
           <p className="mx-4 mb-3 text-xs text-muted">Importe suas listas para ver se você já segue ou é seguido por estes perfis.</p>
         )}

@@ -2,7 +2,7 @@ import { IntegrationBadge } from "@/components/IntegrationBadge";
 import { btn, Card, dateTime, nf, PageHeader } from "@/components/ui";
 import { isAdmin } from "@/lib/auth/admin";
 import { requireUser } from "@/lib/auth/session";
-import { CAPABILITY_LABEL, INTEGRATIONS, providerFor, type Capability } from "@/lib/integrations/registry";
+import { CAPABILITY_LABEL, getIntegrations, providerFor, type Capability } from "@/lib/integrations/registry";
 import { queueOverview } from "@/lib/queue/queue";
 import { resumeIntegrationAction } from "./actions";
 
@@ -33,7 +33,7 @@ export default async function Page() {
       </Card>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        {INTEGRATIONS.map((i) => (
+        {getIntegrations().map((i) => (
           <Card key={i.key}>
             <div className="flex items-start justify-between gap-3">
               <h2 className="font-medium">{i.name}</h2>

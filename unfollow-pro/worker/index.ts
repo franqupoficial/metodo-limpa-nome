@@ -6,6 +6,7 @@ import { hostname } from "node:os";
 import { db } from "../src/lib/db";
 import { handlers, RECURRING } from "../src/lib/jobs";
 import { claimNext, ensureRecurring, recoverStaleJobs, runJob } from "../src/lib/queue/queue";
+import { recoverStaleActions } from "../src/lib/actions/service";
 
 const WORKER_ID = process.env.WORKER_ID || `${hostname()}-${process.pid}`;
 const IDLE_MS = 2000;
@@ -26,6 +27,8 @@ async function main() {
       if (Date.now() - lastHousekeeping > HOUSEKEEPING_MS) {
         const recovered = await recoverStaleJobs();
         if (recovered) log(`${recovered} job(s) presos devolvidos à fila`);
+        const recoveredActions = await recoverStaleActions();
+        if (recoveredActions) log(`${recoveredActions} ação(ões) interrompidas devolvidas à fila`);
         await ensureRecurring(RECURRING);
         lastHousekeeping = Date.now();
       }

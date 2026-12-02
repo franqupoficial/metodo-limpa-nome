@@ -14,8 +14,12 @@ model User {
   email        String   @unique
   name         String
   passwordHash String
+  /// Fila de ações pausada pelo usuário (nenhuma ação é entregue para execução).
+  actionsPaused Boolean @default(false)
   createdAt    DateTime @default(now())
 
+  instagram   InstagramConnection?
+  actions     RelationshipAction[]
   sessions    Session[]
   imports     ImportBatch[]
   reviewItems ReviewItem[]
@@ -125,6 +129,7 @@ model SegmentProfile {
 
 enum JobStatus {
   QUEUED
+  PAUSED
   RUNNING
   DONE
   FAILED
@@ -179,4 +184,101 @@ model ActivityLog {
 
   @@index([userId, createdAt])
   @@index([type, createdAt])
+}
+
+// ---------- Conexão oficial com o Instagram (Business Login for Instagram) ----------
+
+enum ConnectionStatus {
+  CONNECTED
+  EXPIRED   // token inválido/expirado: requer reconexão
+  ERROR
+}
+
+model InstagramConnection {
+  id              String           @id @default(cuid())
+  userId          String           @unique
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  igUserId        String
+  username        String
+  accountType     String?
+  status          ConnectionStatus @default(CONNECTED)
+  /// Token de acesso criptografado (AES-256-GCM). Nunca há senha do Instagram.
+  accessTokenEnc  String
+  tokenExpiresAt  DateTime?
+  scopes          String[]
+  followersCount  Int?
+  followsCount    Int?
+  mediaCount      Int?
+  lastSyncAt      DateTime?
+  lastError       String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+}
+
+// ---------- Ações de follow/unfollow ----------
+
+enum ActionType {
+  FOLLOW
+  UNFOLLOW
+}
+
+enum ActionMode {
+  MANUAL     // executada pelo usuário no Instagram, registrada aqui
+  AUTOMATIC  // executada por integração oficial (via fila/worker)
+}
+
+enum ActionStatus {
+  PENDING                // aguardando execução
+  RUNNING                // em execução (automática)
+  AWAITING_CONFIRMATION  // executada; aguardando confirmação pela próxima importação
+  CONFIRMED              // confirmada pelos dados oficiais
+  NOT_CONFIRMED          // importação posterior não refletiu a ação
+  FAILED
+  CANCELLED
+}
+
+enum ActionSource {
+  REVIEW
+  RELATIONSHIPS
+  SEGMENT
+  MANUAL
+}
+
+model RelationshipAction {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        ActionType
+  username    String
+  mode        ActionMode   @default(MANUAL)
+  provider    String       @default("manual")
+  status      ActionStatus @default(PENDING)
+  source      ActionSource @default(MANUAL)
+  segmentId   String?
+  /// Preenchida enquanto a ação está ativa: impede ações duplicadas para o mesmo perfil.
+  dedupeKey   String?      @unique
+  position    Int          @default(0)
+  attempts    Int          @default(0)
+  jobId       String?
+  lastError   String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  executedAt  DateTime?
+  confirmedAt DateTime?
+
+  events ActionEvent[]
+
+  @@index([userId, status, position])
+  @@index([userId, username])
+}
+
+model ActionEvent {
+  id        String             @id @default(cuid())
+  actionId  String
+  action    RelationshipAction @relation(fields: [actionId], references: [id], onDelete: Cascade)
+  kind      String
+  message   String
+  createdAt DateTime           @default(now())
+
+  @@index([actionId, createdAt])
 }

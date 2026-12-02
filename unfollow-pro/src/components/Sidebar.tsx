@@ -7,9 +7,12 @@ import { Logo } from "./Logo";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard" },
-  { href: "/importar", label: "Importar listas" },
+  { href: "/acoes", label: "Ações" },
+  { href: "/relacoes", label: "Relacionamentos" },
   { href: "/resultados", label: "Não seguem de volta" },
   { href: "/segmentos", label: "Segmentos" },
+  { href: "/importar", label: "Importar listas" },
+  { href: "/conexao", label: "Conexão" },
   { href: "/atividades", label: "Histórico" },
   { href: "/integracoes", label: "Integrações" },
 ];

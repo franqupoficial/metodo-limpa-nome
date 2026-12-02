@@ -1,7 +1,7 @@
 import type { Job, Prisma } from "@prisma/client";
 import { db } from "../db";
 import { logActivity } from "../activity";
-import { FatalJobError, RestrictionError } from "./errors";
+import { FatalJobError, PauseJobError, RestrictionError } from "./errors";
 
 export const STALE_LOCK_MINUTES = 15;
 const BACKOFF_BASE_SECONDS = 30;
@@ -81,6 +81,13 @@ export async function runJob(job: Job, handlers: Record<string, JobHandler>) {
     return "done" as const;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
+    if (e instanceof PauseJobError) {
+      await db.job.update({
+        where: { id: job.id },
+        data: { status: "PAUSED", attempts: { decrement: 1 }, lockedAt: null, lockedBy: null, lastError: message },
+      });
+      return "paused" as const;
+    }
     if (e instanceof RestrictionError) {
       // Não consome tentativa: o job aguarda a integração ser reativada manualmente.
       await db.job.update({

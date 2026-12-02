@@ -95,6 +95,14 @@ export function ImportFlow() {
             </div>
           ))}
         </dl>
+        {(summary.newFollowers !== null || summary.actionsConfirmed > 0 || summary.actionsNotConfirmed > 0) && (
+          <p className="mt-4 text-sm text-white/80">
+            {summary.newFollowers !== null &&
+              `${nf.format(summary.newFollowers)} novo(s) seguidor(es) e ${nf.format(summary.lostFollowers ?? 0)} deixaram de seguir desde a importação anterior. `}
+            {summary.actionsConfirmed > 0 && `${nf.format(summary.actionsConfirmed)} ação(ões) confirmada(s). `}
+            {summary.actionsNotConfirmed > 0 && `${nf.format(summary.actionsNotConfirmed)} ação(ões) não confirmada(s) — veja em Ações.`}
+          </p>
+        )}
         {(summary.noLongerListed > 0 || summary.reopened > 0) && (
           <p className="mt-4 text-sm text-white/80">
             {summary.noLongerListed > 0 && `${nf.format(summary.noLongerListed)} perfil(is) saíram da lista (passaram a seguir você ou você deixou de segui-los). `}
@@ -103,8 +111,11 @@ export function ImportFlow() {
           </p>
         )}
         <div className="mt-5 flex flex-wrap gap-2">
-          <Link href="/resultados" className={btn.primary}>
-            Revisar resultados
+          <Link href="/relacoes" className={btn.primary}>
+            Ver relacionamentos
+          </Link>
+          <Link href="/acoes" className={btn.secondary}>
+            Ações
           </Link>
           <button type="button" onClick={() => setSummary(null)} className={btn.secondary}>
             Importar novamente
