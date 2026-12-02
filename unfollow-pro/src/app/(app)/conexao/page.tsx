@@ -1,3 +1,4 @@
+import { AutoRefresh } from "@/components/AutoRefresh";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { btn, Card, dateTime, nf, PageHeader } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
@@ -25,6 +26,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
 
   return (
     <>
+      <AutoRefresh />
       <PageHeader title="Conexão com o Instagram" description="Conexão oficial pelo Business Login for Instagram. Você digita a senha somente no próprio Instagram; aqui guardamos apenas um token de acesso criptografado." />
       {sp.ok && <p className="mb-4 rounded-xl bg-accent-soft px-4 py-3 text-sm">Conta conectada com sucesso.</p>}
       {sp.erro && <p className="mb-4 rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-200">{ERRORS[sp.erro] ?? "Erro na conexão."}</p>}

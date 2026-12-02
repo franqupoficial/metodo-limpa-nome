@@ -1,3 +1,4 @@
+import { AutoRefresh } from "@/components/AutoRefresh";
 import Link from "next/link";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { Badge, btn, Card, dateTime, Empty, nf, PageHeader, Stat } from "@/components/ui";
@@ -20,6 +21,7 @@ export default async function Page() {
 
   return (
     <>
+      <AutoRefresh />
       <PageHeader
         title={`Olá, ${user.name.split(" ")[0]}`}
         description={imp ? `Listas da importação de ${dateTime.format(imp.createdAt)}.` : "Importe suas listas para começar."}

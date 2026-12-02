@@ -1,4 +1,4 @@
-# UNFOLLOW PRO — 0.2
+# UNFOLLOW PRO — 0.3
 
 SaaS para gestão de follow/unfollow no Instagram: conexão oficial da conta, classificação completa dos relacionamentos,
 fila de ações de follow/unfollow com execução assistida e confirmação pelos dados oficiais, segmentos por nicho e dashboard.
@@ -31,6 +31,24 @@ App independente dentro deste repositório: não compartilha código, dependênc
 | Conexão da conta e totais oficiais | Business Login for Instagram (`instagram_business_basic`), contas Business/Creator. | **Implementado.** Depende de app na Meta + variáveis `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`, `TOKEN_ENCRYPTION_KEY`, `APP_URL`. Em produção, o app precisa passar pela revisão da Meta para contas que não sejam testadoras. |
 | Seguir / deixar de seguir | **Não existe endpoint oficial.** | Execução assistida (ativa) + motor automático pronto, sem executor registrado. Nenhuma ação é simulada. |
 | Descoberta de perfis por nicho | Hashtag Search exige aprovação *Public Content Access* e retorna publicações, não perfis. | Não implementado; segmentos são preenchidos pelo usuário. |
+
+### Limitações externas (verificadas em dez/2026)
+
+1. **Follow automático: indisponível.** A API oficial do Instagram não possui endpoint para seguir perfis.
+2. **Unfollow automático: indisponível.** Não há endpoint oficial para deixar de seguir.
+3. **Alternativas descartadas:** mutações GraphQL internas do site, APIs privadas (ex.: bibliotecas que imitam o app)
+   e automação do navegador logado. São engenharia reversa ou acesso automatizado sem permissão expressa, vedado pelos
+   Termos de Uso do Instagram e alvo de ações judiciais da Meta. Também arriscam bloqueio da conta do cliente.
+4. **Listas de seguidores/seguindo:** a API oficial expõe apenas os totais. As listas vêm dos arquivos de
+   "Baixar suas informações", gerados pelo Instagram sob pedido do usuário (não há agendamento automático pela Meta).
+5. **Conexão oficial:** apenas contas Business/Creator; requer app na Meta e, para clientes externos, revisão do app.
+6. **Descoberta por nicho:** Hashtag Search requer aprovação *Public Content Access* e retorna publicações, não perfis.
+
+Consequência no produto: follow e unfollow são executados pelo usuário com o assistente (fila, ordem, registro,
+pausa, cancelamento, histórico) e **confirmados automaticamente** pela importação seguinte. Totais oficiais,
+renovação de token, confirmações e manutenção rodam em segundo plano no worker, e dashboard, ações e conexão se
+atualizam sozinhos a cada 20 s. O motor automático (`relationship.action`) está pronto para um executor
+autorizado, se a Meta vier a oferecer um.
 
 ### Configurar a conexão oficial
 

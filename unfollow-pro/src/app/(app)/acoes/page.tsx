@@ -1,3 +1,4 @@
+import { AutoRefresh } from "@/components/AutoRefresh";
 import { ActionCenter } from "@/components/ActionCenter";
 import { PageHeader, Stat, nf } from "@/components/ui";
 import { actionStats, listActions, nextManualAction } from "@/lib/actions/service";
@@ -16,6 +17,7 @@ export default async function Page() {
   });
   return (
     <>
+      <AutoRefresh />
       <PageHeader
         title="Ações de follow e unfollow"
         description={
