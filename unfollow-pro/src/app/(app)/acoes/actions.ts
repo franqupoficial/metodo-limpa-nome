@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth/session";
 import { userMessage } from "@/lib/server/errors";
 import {
-  ActionError, cancelActions, completeManualAction, retryActions, setQueuePaused, skipAction, submitActions, type SubmitResult,
+  ActionError, cancelActions, cancelBatch, completeManualAction, retryActions, setQueuePaused, skipAction, submitActions, type SubmitResult,
 } from "@/lib/actions/service";
 
 type R<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
@@ -41,4 +41,7 @@ export async function retryActionsAction(ids: string[]) {
 }
 export async function setPausedAction(paused: boolean) {
   return guard((u) => setQueuePaused(u, paused));
+}
+export async function cancelBatchAction(batchId: string) {
+  return guard((u) => cancelBatch(u, batchId));
 }

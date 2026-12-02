@@ -45,6 +45,7 @@ export interface SubmitResult {
   alreadyDone: string[]; // a última importação já mostra o resultado desejado
   invalid: string[];
   mode: "MANUAL" | "AUTOMATIC";
+  batchId: string | null;
 }
 
 /**
@@ -87,6 +88,9 @@ export async function submitActions(userId: string, raw: unknown): Promise<Submi
   const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { actionsPaused: true } });
   const maxPos = (await db.relationshipAction.aggregate({ where: { userId }, _max: { position: true } }))._max.position ?? 0;
 
+  const batch = toCreate.length
+    ? await db.actionBatch.create({ data: { userId, type: input.type, source: input.source as ActionSource } })
+    : null;
   let created = 0;
   for (const [i, username] of toCreate.entries()) {
     try {
@@ -99,6 +103,7 @@ export async function submitActions(userId: string, raw: unknown): Promise<Submi
           provider: executor?.key ?? "manual",
           source: input.source as ActionSource,
           segmentId: input.segmentId ?? null,
+          batchId: batch?.id ?? null,
           dedupeKey: dedupeKey(userId, username),
           position: maxPos + i + 1,
         },
@@ -117,6 +122,10 @@ export async function submitActions(userId: string, raw: unknown): Promise<Submi
     }
   }
 
+  if (batch) {
+    if (created > 0) await db.actionBatch.update({ where: { id: batch.id }, data: { total: created } });
+    else await db.actionBatch.delete({ where: { id: batch.id } });
+  }
   if (created > 0) {
     await logActivity({
       userId,
@@ -125,7 +134,7 @@ export async function submitActions(userId: string, raw: unknown): Promise<Submi
       meta: { type: input.type, created, mode },
     });
   }
-  return { created, duplicates, conflicts, alreadyDone, invalid, mode };
+  return { created, duplicates, conflicts, alreadyDone, invalid, mode, batchId: created > 0 ? batch!.id : null };
 }
 
 async function owned(userId: string, id: string) {
@@ -135,11 +144,11 @@ async function owned(userId: string, id: string) {
 }
 
 /** Próxima ação manual a executar (respeita a pausa da fila). */
-export async function nextManualAction(userId: string) {
+export async function nextManualAction(userId: string, type?: ActionType) {
   const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { actionsPaused: true } });
   if (user.actionsPaused) return null;
   return db.relationshipAction.findFirst({
-    where: { userId, status: "PENDING", mode: "MANUAL" },
+    where: { userId, status: "PENDING", mode: "MANUAL", ...(type ? { type } : {}) },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
   });
 }
@@ -355,4 +364,55 @@ export async function recoverStaleActions(staleMinutes = 15) {
     await event(db, a.id, "recovered", "Execução interrompida; ação devolvida à fila.");
   }
   return stale.length;
+}
+
+export interface BatchProgress {
+  id: string;
+  type: ActionType;
+  source: ActionSource;
+  createdAt: Date;
+  total: number;
+  pending: number;
+  executed: number; // aguardando confirmação
+  confirmed: number;
+  failed: number; // falhou ou não confirmada
+  cancelled: number;
+}
+
+/** Lotes recentes com o progresso real de cada um (contagem por status das ações). */
+export async function listBatches(userId: string, type?: ActionType, take = 10): Promise<BatchProgress[]> {
+  const batches = await db.actionBatch.findMany({
+    where: { userId, ...(type ? { type } : {}) },
+    orderBy: { createdAt: "desc" },
+    take,
+  });
+  if (!batches.length) return [];
+  const groups = await db.relationshipAction.groupBy({
+    by: ["batchId", "status"],
+    where: { batchId: { in: batches.map((b) => b.id) } },
+    _count: true,
+  });
+  return batches.map((b) => {
+    const c = (s: ActionStatus) => groups.find((g) => g.batchId === b.id && g.status === s)?._count ?? 0;
+    return {
+      id: b.id,
+      type: b.type,
+      source: b.source,
+      createdAt: b.createdAt,
+      total: b.total,
+      pending: c("PENDING") + c("RUNNING"),
+      executed: c("AWAITING_CONFIRMATION"),
+      confirmed: c("CONFIRMED"),
+      failed: c("FAILED") + c("NOT_CONFIRMED"),
+      cancelled: c("CANCELLED"),
+    };
+  });
+}
+
+/** Cancela todas as ações ainda pendentes de um lote. */
+export async function cancelBatch(userId: string, batchId: string) {
+  const ids = (
+    await db.relationshipAction.findMany({ where: { userId, batchId, status: "PENDING" }, select: { id: true } })
+  ).map((a) => a.id);
+  return ids.length ? cancelActions(userId, ids) : 0;
 }

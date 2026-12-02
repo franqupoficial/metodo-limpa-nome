@@ -174,3 +174,33 @@ test("sem executor, um job de ação falha de forma definitiva (nada é simulado
   assert.equal(a.status, "FAILED");
   assert.match(a.lastError!, /Nenhuma integração oficial/);
 });
+
+test("lotes: progresso real por status, cancelamento do lote e próxima ação por tipo", async () => {
+  const { listBatches, cancelBatch } = await import("../../src/lib/actions/service");
+  const u = await makeUser();
+  await saveImport(u.id, { followers: p("a"), following: p("a", "b", "c", "d"), files: [] });
+  const un = await submitActions(u.id, { type: "UNFOLLOW", usernames: ["b", "c", "d"], source: "RELATIONSHIPS" });
+  const fo = await submitActions(u.id, { type: "FOLLOW", usernames: ["novo_1", "novo_2"] });
+  assert.ok(un.batchId && fo.batchId && un.batchId !== fo.batchId);
+  assert.equal((await submitActions(u.id, { type: "UNFOLLOW", usernames: ["b"] })).batchId, null, "envio sem ações novas não cria lote");
+  assert.equal(await db.actionBatch.count(), 2);
+
+  assert.equal((await nextManualAction(u.id, "FOLLOW"))?.username, "novo_1");
+  const nb = (await nextManualAction(u.id, "UNFOLLOW"))!;
+  assert.equal(nb.username, "b");
+  await completeManualAction(u.id, nb.id, { outcome: "done" });
+  const nc = (await nextManualAction(u.id, "UNFOLLOW"))!;
+  await completeManualAction(u.id, nc.id, { outcome: "failed", reason: "x" });
+
+  let [batch] = await listBatches(u.id, "UNFOLLOW");
+  assert.deepEqual(
+    { total: batch.total, pending: batch.pending, executed: batch.executed, failed: batch.failed },
+    { total: 3, pending: 1, executed: 1, failed: 1 },
+  );
+  assert.equal(await cancelBatch(u.id, batch.id), 1);
+  await saveImport(u.id, { followers: p("a"), following: p("a", "c", "d"), files: [] });
+  [batch] = await listBatches(u.id, "UNFOLLOW");
+  assert.deepEqual({ confirmed: batch.confirmed, cancelled: batch.cancelled, pending: batch.pending }, { confirmed: 1, cancelled: 1, pending: 0 });
+  const other = await makeUser();
+  assert.equal(await cancelBatch(other.id, batch.id), 0, "isolamento entre contas");
+});

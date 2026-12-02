@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Logo } from "./Logo";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard" },
-  { href: "/acoes", label: "Ações" },
+  { href: "/acoes?tipo=follow", label: "Follow" },
+  { href: "/acoes?tipo=unfollow", label: "Unfollow" },
+  { href: "/acoes", label: "Todas as ações" },
   { href: "/relacoes", label: "Relacionamentos" },
   { href: "/resultados", label: "Não seguem de volta" },
   { href: "/segmentos", label: "Segmentos" },
@@ -19,11 +21,15 @@ const NAV = [
 
 export function Sidebar({ name, email, logout }: { name: string; email: string; logout: () => Promise<void> }) {
   const path = usePathname();
+  const search = useSearchParams().toString();
   const [open, setOpen] = useState(false);
   const links = (
     <nav className="space-y-1">
       {NAV.map((n) => {
-        const active = path === n.href || path.startsWith(`${n.href}/`);
+        const [hrefPath, hrefQuery] = n.href.split("?");
+        const active = hrefQuery
+          ? path === hrefPath && search === hrefQuery
+          : (path === hrefPath && !(hrefPath === "/acoes" && search.startsWith("tipo="))) || path.startsWith(`${hrefPath}/`);
         return (
           <Link
             key={n.href}

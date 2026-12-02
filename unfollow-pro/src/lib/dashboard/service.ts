@@ -40,6 +40,7 @@ export async function getDashboard(userId: string) {
     connection,
     relationships: rel
       ? {
+          identified: rel.mutual.length + rel.notFollowingBack.length + rel.fans.length,
           mutual: rel.mutual.length,
           fans: rel.fans.length,
           newFollowers: rel.newFollowers ? rel.newFollowers.length : null,

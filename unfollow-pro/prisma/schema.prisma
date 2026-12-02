@@ -20,6 +20,7 @@ model User {
 
   instagram   InstagramConnection?
   actions     RelationshipAction[]
+  batches     ActionBatch[]
   sessions    Session[]
   imports     ImportBatch[]
   reviewItems ReviewItem[]
@@ -255,6 +256,8 @@ model RelationshipAction {
   status      ActionStatus @default(PENDING)
   source      ActionSource @default(MANUAL)
   segmentId   String?
+  batchId     String?
+  batch       ActionBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
   /// Preenchida enquanto a ação está ativa: impede ações duplicadas para o mesmo perfil.
   dedupeKey   String?      @unique
   position    Int          @default(0)
@@ -281,4 +284,19 @@ model ActionEvent {
   createdAt DateTime           @default(now())
 
   @@index([actionId, createdAt])
+}
+
+/// Lote: um envio de ações (ex.: "deixar de seguir 40 perfis"), com progresso acompanhável.
+model ActionBatch {
+  id        String       @id @default(cuid())
+  userId    String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      ActionType
+  source    ActionSource
+  total     Int          @default(0)
+  createdAt DateTime     @default(now())
+
+  actions RelationshipAction[]
+
+  @@index([userId, createdAt])
 }

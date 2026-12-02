@@ -62,7 +62,11 @@ export default async function Page() {
         <Stat label="Ações pendentes" value={nf.format(d.actions.pending)} hint={d.actions.paused ? "Fila pausada" : `${nf.format(d.actions.executedToday)} executadas hoje`} />
         <Stat label="Ações concluídas" value={nf.format(d.actions.completed)} hint={`${nf.format(d.actions.confirmed)} confirmadas pelos dados`} />
         <Stat label="Falhas" value={nf.format(d.actions.failed)} hint="falhas ou não confirmadas" />
-        <Stat label="Perfis em segmentos" value={nf.format(d.segments.profiles)} hint={`${nf.format(d.segments.count)} segmento(s)`} />
+        <Stat
+          label="Perfis identificados"
+          value={d.relationships ? nf.format(d.relationships.identified) : "—"}
+          hint={`${nf.format(d.segments.profiles)} em segmentos`}
+        />
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">

@@ -1,38 +1,75 @@
-import { AutoRefresh } from "@/components/AutoRefresh";
+import Link from "next/link";
 import { ActionCenter } from "@/components/ActionCenter";
-import { PageHeader, Stat, nf } from "@/components/ui";
-import { actionStats, listActions, nextManualAction } from "@/lib/actions/service";
+import { AutoRefresh } from "@/components/AutoRefresh";
+import { BatchList } from "@/components/BatchList";
+import { btn, PageHeader, Stat, nf } from "@/components/ui";
+import { actionStats, listActions, listBatches, nextManualAction } from "@/lib/actions/service";
 import { requireUser } from "@/lib/auth/session";
 import { executorFor } from "@/lib/integrations/actions";
 
 export const metadata = { title: "Ações — UNFOLLOW PRO" };
 
-export default async function Page() {
+const VIEWS = [
+  { key: "", label: "Todas", type: undefined },
+  { key: "follow", label: "Follow", type: "FOLLOW" as const },
+  { key: "unfollow", label: "Unfollow", type: "UNFOLLOW" as const },
+];
+
+export default async function Page({ searchParams }: { searchParams: Promise<{ tipo?: string }> }) {
   const user = await requireUser();
-  const [rows, stats, next] = await Promise.all([listActions(user.id), actionStats(user.id), nextManualAction(user.id)]);
-  const automatic = !!(executorFor("FOLLOW") || executorFor("UNFOLLOW"));
-  const map = (r: (typeof rows)[number]) => ({
+  const { tipo = "" } = await searchParams;
+  const view = VIEWS.find((v) => v.key === tipo) ?? VIEWS[0];
+  const [all, stats, next, batches] = await Promise.all([
+    listActions(user.id),
+    actionStats(user.id),
+    nextManualAction(user.id, view.type),
+    listBatches(user.id, view.type),
+  ]);
+  const rows = view.type ? all.filter((r) => r.type === view.type) : all;
+  const pendingOf = (t?: "FOLLOW" | "UNFOLLOW") => all.filter((r) => (!t || r.type === t) && (r.status === "PENDING" || r.status === "RUNNING")).length;
+  const automatic = view.type ? !!executorFor(view.type) : !!(executorFor("FOLLOW") || executorFor("UNFOLLOW"));
+  const map = (r: (typeof all)[number]) => ({
     id: r.id, type: r.type, username: r.username, status: r.status, mode: r.mode, lastError: r.lastError, updatedAt: r.updatedAt,
     events: r.events.map((e) => ({ id: e.id, kind: e.kind, message: e.message, createdAt: e.createdAt })),
   });
+  const pick = view.type === "FOLLOW" ? "/relacoes?tab=fas" : "/relacoes?tab=nao-seguem";
   return (
     <>
       <AutoRefresh />
       <PageHeader
-        title="Ações de follow e unfollow"
+        title={view.type === "FOLLOW" ? "Central de follow" : view.type === "UNFOLLOW" ? "Central de unfollow" : "Ações de follow e unfollow"}
         description={
           automatic
             ? "Ações automáticas são processadas pelo worker por integração autorizada."
-            : "Não existe meio oficial do Instagram para seguir ou deixar de seguir automaticamente. As ações são executadas por você, com este assistente, e confirmadas pelos dados oficiais."
+            : "Execução automática indisponível: o Instagram não oferece meio autorizado para seguir ou deixar de seguir. As ações são executadas por você com este assistente e confirmadas pelos dados oficiais."
+        }
+        actions={
+          <Link href={pick} className={btn.primary}>
+            {view.type === "FOLLOW" ? "Selecionar perfis para seguir" : view.type === "UNFOLLOW" ? "Selecionar quem não segue de volta" : "Selecionar perfis"}
+          </Link>
         }
       />
+      <nav className="mb-4 flex gap-1 rounded-2xl border border-line bg-panel p-2">
+        {VIEWS.map((v) => (
+          <Link
+            key={v.key}
+            href={v.key ? `/acoes?tipo=${v.key}` : "/acoes"}
+            className={`rounded-lg px-3 py-1.5 text-sm transition ${v.key === view.key ? "bg-accent-soft text-white" : "text-muted hover:text-white"}`}
+          >
+            {v.label} <span className="ml-1 text-xs text-muted tabular-nums">{nf.format(pendingOf(v.type))}</span>
+          </Link>
+        ))}
+      </nav>
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Pendentes" value={nf.format(stats.pending)} />
+        <Stat label="Pendentes" value={nf.format(pendingOf(view.type))} />
         <Stat label="Executadas hoje" value={nf.format(stats.executedToday)} />
-        <Stat label="Confirmadas" value={nf.format(stats.confirmed)} highlight />
-        <Stat label="Falhas" value={nf.format(stats.failed)} />
+        <Stat label="Confirmadas" value={nf.format(rows.filter((r) => r.status === "CONFIRMED").length)} highlight />
+        <Stat label="Falhas" value={nf.format(rows.filter((r) => r.status === "FAILED" || r.status === "NOT_CONFIRMED").length)} />
       </div>
-      <ActionCenter rows={rows.map(map)} paused={stats.paused} next={next ? map({ ...next, events: [] }) : null} />
+      <div className="space-y-4">
+        <ActionCenter key={view.key} rows={rows.map(map)} paused={stats.paused} next={next ? map({ ...next, events: [] }) : null} />
+        <BatchList batches={batches} />
+      </div>
     </>
   );
 }
