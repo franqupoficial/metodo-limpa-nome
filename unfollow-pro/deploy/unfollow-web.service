@@ -1,0 +1,20 @@
+[Unit]
+Description=UNFOLLOW PRO - aplicação web (Next.js)
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=unfollow
+WorkingDirectory=/opt/unfollow-pro/app/.next/standalone
+EnvironmentFile=/etc/unfollow-pro/env
+Environment=NODE_ENV=production PORT=3100 HOSTNAME=127.0.0.1
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

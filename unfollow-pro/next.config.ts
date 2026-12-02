@@ -19,6 +19,11 @@ const csp = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Build autocontido para o VPS: .next/standalone/server.js
+  output: "standalone",
+  serverExternalPackages: ["bcryptjs"],
+  // Listas grandes (até 200 mil usernames) são enviadas em uma única ação.
+  experimental: { serverActions: { bodySizeLimit: "20mb" } },
   // App independente dentro do repositório: não herdar a raiz do projeto principal.
   outputFileTracingRoot: path.join(__dirname),
   async headers() {

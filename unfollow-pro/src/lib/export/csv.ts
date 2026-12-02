@@ -16,14 +16,19 @@ export function formatDate(timestamp?: number): string {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
-export function profilesToCsv(profiles: Profile[]): string {
-  const header = ["username", "perfil", "seguindo_desde"].join(SEP);
-  const rows = profiles.map((p) => [p.username, p.href, formatDate(p.timestamp)].map(cell).join(SEP));
-  // BOM para o Excel reconhecer UTF-8.
-  return "﻿" + [header, ...rows].join("\r\n") + "\r\n";
+/** CSV genérico: cabeçalho + linhas, com escape e BOM para o Excel reconhecer UTF-8. */
+export function rowsToCsv(header: string[], rows: string[][]): string {
+  const lines = [header.join(SEP), ...rows.map((r) => r.map(cell).join(SEP))];
+  return "﻿" + lines.join("\r\n") + "\r\n";
 }
 
-export function csvFileName(date = new Date()): string {
-  const iso = date.toISOString().slice(0, 10);
-  return `unfollow-pro_nao-seguem-de-volta_${iso}.csv`;
+export function profilesToCsv(profiles: Profile[]): string {
+  return rowsToCsv(
+    ["username", "perfil", "seguindo_desde"],
+    profiles.map((p) => [p.username, p.href, formatDate(p.timestamp)]),
+  );
+}
+
+export function csvFileName(kind = "nao-seguem-de-volta", date = new Date()): string {
+  return `unfollow-pro_${kind}_${date.toISOString().slice(0, 10)}.csv`;
 }

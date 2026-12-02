@@ -1,65 +1,117 @@
-# UNFOLLOW PRO (MVP)
+# UNFOLLOW PRO — MVP 0.1
 
-Aplicação web que identifica quais perfis do Instagram você segue e que **não seguem você de volta**, a partir dos arquivos oficiais de "Baixar suas informações" do Instagram.
+SaaS para gestão de follow/unfollow no Instagram: identifica com precisão quem não segue você de volta, organiza a revisão
+dessas contas e permite montar segmentos de perfis por nicho.
 
-- Não pede senha, não faz login, não automatiza cliques nem unfollow.
-- Todo o processamento acontece **no navegador**: os arquivos não são enviados a nenhum servidor e nada é armazenado.
-- Nenhum dado é inventado: os números e a lista vêm exclusivamente dos arquivos importados.
+**Princípios:** nenhuma senha do Instagram é solicitada; nenhuma API não oficial é usada; nenhuma ação é simulada.
+Tudo o que depende de autorização externa está documentado em [Integrações](#integrações).
 
 App independente dentro deste repositório: não compartilha código, dependências nem build com o Portal Consumidor da raiz.
 
-## Stack
+## Funcionalidades
 
-Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · fflate (leitura de ZIP no navegador)
-
-## Uso
-
-```bash
-cd unfollow-pro
-npm install
-npm run dev        # http://localhost:3100
-npm test           # testes do núcleo (parsing, validação, comparação, CSV)
-npm run typecheck
-npm run build && npm start
-```
-
-### Arquivos aceitos
-
-| Entrada | Observação |
+| Módulo | O que faz |
 | --- | --- |
-| `followers_1.json` (e `followers_2.json`, …) | Seguidores; pode vir dividido em vários arquivos |
-| `following.json` | Seguindo (arquivo único) |
-| `followers_1.html` / `following.html` | Formato HTML da exportação |
-| `.zip` da exportação | Apenas os arquivos de seguidores e seguindo são extraídos |
+| Conta | Cadastro, login e logout. Senha com bcrypt; sessão por cookie httpOnly com token guardado como hash SHA-256; bloqueio após 8 tentativas falhas em 15 min. |
+| Importação | Lê os arquivos oficiais de "Baixar suas informações" (JSON, HTML ou o `.zip`) **no navegador**; envia ao servidor apenas usernames, que são revalidados. Rejeita arquivos inválidos, outras listas do Instagram e duplicados. |
+| Não seguem de volta | Comparação exata seguindo × seguidores. Painel de revisão com status **Pendente / Manter / Deixei de seguir**, busca, seleção em massa, link do perfil e exportação CSV. |
+| Reimportação | A cada nova importação: perfis que saíram da lista são retirados; "Deixei de seguir" que ainda aparece em seguindo volta para pendente; "Manter" é preservado; novos são contados. |
+| Segmentos | 7 segmentos sugeridos (carros de luxo, empreendedorismo, fitness, odontologia, moda, imóveis, tecnologia) e personalizados. Perfis adicionados por texto, links ou CSV/TXT; status **A avaliar / Seguir / Já segui / Descartado**, notas, filtro, exportação, e indicação real de "você segue" / "segue você" com base na última importação. |
+| Dashboard | Seguidores, seguindo, não seguem de volta, perfis identificados, revisão, segmentos, atividades recentes e status das integrações. |
+| Histórico | Log das operações da conta (retenção de 180 dias). |
+| Monitoramento | Fila de tarefas em PostgreSQL + worker contínuo, com novas tentativas, falha definitiva, recuperação de jobs presos e **pausa automática da integração** diante de restrições. Visível em `/integracoes` para `ADMIN_EMAILS`. |
 
-### Validações
+## Integrações
 
-- Extensão não suportada, arquivo vazio, JSON quebrado ou estrutura diferente da oficial → erro.
-- Outras listas do Instagram (hashtags seguidas, amigos próximos, solicitações etc.) → erro explicando qual arquivo é.
-- Arquivo com conteúdo idêntico a um já importado (inclusive dentro de ZIP) → rejeitado como duplicado.
-- Segundo arquivo de "seguindo" diferente → rejeitado, para não misturar exportações.
-- Usernames repetidos (no mesmo arquivo ou entre arquivos da mesma lista) → contados uma única vez.
-- Registros sem username válido → ignorados com aviso.
+Situação verificada na documentação oficial da Meta (dez/2026):
 
-O CSV exportado usa `;` como separador e UTF-8 com BOM (abre direto no Excel em português). Colunas: `username`, `perfil`, `seguindo_desde` (data presente no arquivo, quando houver). Com uma pesquisa ativa, exporta apenas os resultados filtrados.
+| Necessidade | Meio oficial | Situação no produto |
+| --- | --- | --- |
+| Listas de seguidores/seguindo | Somente pelos arquivos de "Baixar suas informações". A API (Instagram Login, contas Business/Creator) expõe apenas os **totais**. | Importação de arquivos (ativa). |
+| Seguir / deixar de seguir | **Não existe endpoint oficial.** | Execução manual assistida: o usuário age no Instagram e registra; a reimportação confirma. |
+| Descoberta de perfis por nicho | Hashtag Search exige Facebook Login + aprovação *Public Content Access*, limite de 30 hashtags/7 dias e retorna publicações, não perfis. Business Discovery exige saber o username. | Não implementado. Segmentos são preenchidos pelo usuário. |
+| Conexão de conta (OAuth Meta) | Disponível, mas não entrega listas nem ações. | Não implementado por decisão de produto (não exibir conexão sem utilidade). |
+
+### Como adicionar uma integração autorizada no futuro
+
+1. Implemente `RelationshipActionExecutor` (`src/lib/integrations/actions.ts`) em `src/lib/integrations/<provedor>/`.
+2. Registre-o em `EXECUTORS` e descreva-o em `INTEGRATIONS` (`src/lib/integrations/registry.ts`) com status `active`.
+3. Enfileire ações como jobs `relationship.action` com `provider = <chave>`. Lance `RestrictionError` diante de limite de uso,
+   bloqueio ou permissão revogada: a integração é pausada até reativação manual. **Nunca contorne limites.**
+
+Hoje, um job `relationship.action` falha de forma definitiva com "Nenhuma integração oficial disponível" — sem simulação.
 
 ## Arquitetura
 
 ```
-src/
-  app/                    layout, página e estilos (tema escuro preto/branco/azul)
-  components/             UI (client components)
-  lib/
-    instagram/            tipos, normalização de usernames e parser dos arquivos oficiais (JSON/HTML)
-    import/               leitura de arquivos/ZIP no navegador e sessão de importação (validação, duplicados)
-    analysis/             união de listas, comparação e filtro de pesquisa
-    export/               geração do CSV
-    sources/              contrato RelationshipSource + fonte "file-export"
-tests/                    testes com node:test (fixtures sintéticas)
+prisma/schema.prisma        User, Session, ImportBatch, ReviewItem, Segment, SegmentProfile, Job, IntegrationState, ActivityLog
+src/app/                    páginas (App Router) e server actions por área
+  (auth)/                   entrar, cadastro
+  (app)/                    dashboard, importar, resultados, segmentos, segmentos/[id], atividades, integracoes
+  api/health/               verificação de saúde (banco)
+src/components/             UI
+src/lib/
+  instagram/                parser dos arquivos oficiais, usernames, listas coladas/CSV
+  import/                   leitura de arquivos/ZIP no navegador e validação (duplicados, inválidos)
+  analysis/                 comparação e filtros (puro, sem banco)
+  export/                   CSV
+  auth/                     senha, sessão, administradores
+  imports/ review/ segments/ dashboard/   serviços de domínio (banco)
+  integrations/             registro de capacidades e contrato de executores
+  queue/ jobs/              fila, disjuntor por integração e tarefas
+worker/index.ts             worker contínuo
+deploy/                     systemd (web e worker) e Nginx
+scripts/                    build de release, deploy, backup, testes de integração
+tests/                      unitários (core.test.ts) e integração com PostgreSQL (integration/)
 ```
 
-`lib/` não depende de React nem do navegador (exceto `readBrowserFiles`), por isso é testado em Node.
+## Desenvolvimento
 
-### Futuras integrações autorizadas
+```bash
+cd unfollow-pro
+cp .env.example .env              # ajuste DATABASE_URL
+cp .env.test.example .env.test    # banco EXCLUSIVO para testes (é esvaziado)
+npm install
+npm run db:migrate:dev
+npm run dev                       # http://localhost:3100
+npm run worker                    # em outro terminal
 
-Novas fontes de dados (por exemplo, uma API oficial da Meta com OAuth) devem implementar `RelationshipSource` em `src/lib/sources/types.ts` e entregar listas de `Profile`. A comparação, a pesquisa, os indicadores e o CSV continuam funcionando sem alterações. Regra do produto: nenhuma fonte pode pedir ou armazenar a senha do Instagram.
+npm test                          # unitários
+npm run test:integration          # integração (PostgreSQL)
+npm run test:all                  # tudo + typecheck
+```
+
+## Hospedagem no VPS Ubuntu
+
+Requisitos: Ubuntu 22.04+/24.04, Node.js 20.9+ (recomendado 22), PostgreSQL 14+, Nginx, Certbot.
+
+```bash
+# 1. Usuário, banco e diretórios
+sudo adduser --system --group --home /opt/unfollow-pro unfollow
+sudo -u postgres psql -c "CREATE ROLE unfollow LOGIN PASSWORD 'SENHA_FORTE';"
+sudo -u postgres psql -c "CREATE DATABASE unfollow_pro OWNER unfollow;"
+sudo mkdir -p /etc/unfollow-pro && sudo cp unfollow-pro/.env.example /etc/unfollow-pro/env
+sudo nano /etc/unfollow-pro/env && sudo chown unfollow: /etc/unfollow-pro/env && sudo chmod 600 /etc/unfollow-pro/env
+
+# 2. Código e build (como usuário unfollow)
+sudo -u unfollow git clone <repositório> /opt/unfollow-pro/repo
+sudo ln -s /opt/unfollow-pro/repo/unfollow-pro /opt/unfollow-pro/app
+cd /opt/unfollow-pro/app
+sudo -u unfollow bash -c 'set -a; . /etc/unfollow-pro/env; set +a; bash scripts/build-release.sh && npx prisma migrate deploy'
+
+# 3. Serviços
+sudo cp deploy/unfollow-web.service deploy/unfollow-worker.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now unfollow-web unfollow-worker
+curl http://127.0.0.1:3100/api/health
+
+# 4. Nginx + HTTPS
+sudo cp deploy/nginx.conf /etc/nginx/sites-available/unfollow-pro   # ajuste o domínio
+sudo ln -s /etc/nginx/sites-available/unfollow-pro /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx && sudo certbot --nginx -d seu-dominio.com.br
+
+# 5. Backup diário (cron do usuário unfollow)
+0 3 * * * /opt/unfollow-pro/app/scripts/backup-db.sh
+```
+
+Atualizações: `bash scripts/deploy.sh` (pull, build, migrações, reinício e verificação de saúde).
+Logs: `journalctl -u unfollow-web -f` e `journalctl -u unfollow-worker -f`.

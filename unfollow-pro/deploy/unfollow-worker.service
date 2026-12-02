@@ -1,0 +1,23 @@
+[Unit]
+Description=UNFOLLOW PRO - worker da fila de tarefas
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=unfollow
+WorkingDirectory=/opt/unfollow-pro/app
+EnvironmentFile=/etc/unfollow-pro/env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/npx tsx worker/index.ts
+Restart=always
+RestartSec=10
+# Encerramento gracioso: termina o job atual antes de sair.
+KillSignal=SIGTERM
+TimeoutStopSec=60
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

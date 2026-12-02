@@ -1,41 +1,71 @@
-import { UnfollowApp } from "@/components/UnfollowApp";
+import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Logo } from "@/components/Logo";
+import { btn } from "@/components/ui";
+import { getCurrentUser } from "@/lib/auth/session";
 
-export default function Home() {
+export const dynamic = "force-dynamic";
+
+const FEATURES = [
+  {
+    title: "Quem não segue de volta",
+    text: "Comparação exata a partir dos arquivos oficiais exportados pelo Instagram, com revisão e histórico entre importações.",
+  },
+  {
+    title: "Segmentos de interesse",
+    text: "Organize perfis por nicho — carros de luxo, fitness, odontologia, imóveis — e acompanhe o status de cada um.",
+  },
+  {
+    title: "Sem senha, sem atalhos",
+    text: "Nenhuma credencial do Instagram é solicitada. Sem automações não autorizadas: suas ações acontecem no próprio app.",
+  },
+];
+
+export default async function Home() {
+  if (await getCurrentUser()) redirect("/dashboard");
   return (
     <div className="relative overflow-hidden">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 -top-40 mx-auto h-[420px] max-w-3xl rounded-full bg-accent/20 blur-[120px]"
-      />
-      <header className="relative mx-auto flex max-w-5xl items-center justify-between px-5 py-6">
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 -top-48 mx-auto h-[440px] max-w-3xl rounded-full bg-accent/20 blur-[130px]" />
+      <header className="relative mx-auto flex max-w-6xl items-center justify-between px-5 py-6">
         <Logo />
-        <span className="rounded-full border border-line px-3 py-1 text-xs text-muted">MVP</span>
+        <nav className="flex items-center gap-2">
+          <Link href="/entrar" className={btn.ghost}>
+            Entrar
+          </Link>
+          <Link href="/cadastro" className={btn.primary}>
+            Criar conta
+          </Link>
+        </nav>
       </header>
-
-      <main className="relative mx-auto max-w-5xl px-5 pb-20">
-        <section className="pt-8 pb-10 text-center sm:pt-14">
-          <h1 className="mx-auto max-w-2xl text-4xl font-semibold tracking-tight sm:text-5xl">
-            Descubra quem <span className="text-accent">não segue você</span> de volta.
+      <main className="relative mx-auto max-w-6xl px-5 pb-24">
+        <section className="py-16 text-center sm:py-24">
+          <h1 className="mx-auto max-w-3xl text-4xl font-semibold tracking-tight sm:text-6xl">
+            Gestão de seguidores com <span className="text-accent">precisão</span>.
           </h1>
-          <p className="mx-auto mt-4 max-w-xl text-base text-muted sm:text-lg">
-            Importe os arquivos oficiais exportados pelo Instagram e veja o resultado em segundos.
+          <p className="mx-auto mt-5 max-w-xl text-base text-muted sm:text-lg">
+            Identifique quem não segue você de volta e organize perfis relevantes por segmento — com dados oficiais.
           </p>
-          <ul className="mt-6 flex flex-wrap justify-center gap-2 text-xs text-muted sm:text-sm">
-            {["Sem senha", "Sem login", "Processado no seu navegador", "Nada é armazenado"].map((t) => (
-              <li key={t} className="flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-                {t}
-              </li>
-            ))}
-          </ul>
+          <div className="mt-8 flex justify-center gap-3">
+            <Link href="/cadastro" className={`${btn.primary} px-6 py-3`}>
+              Começar agora
+            </Link>
+            <Link href="/entrar" className={`${btn.secondary} px-6 py-3`}>
+              Já tenho conta
+            </Link>
+          </div>
         </section>
-
-        <UnfollowApp />
+        <section className="grid gap-4 sm:grid-cols-3">
+          {FEATURES.map((f) => (
+            <div key={f.title} className="rounded-2xl border border-line bg-panel p-6">
+              <div className="mb-4 h-1 w-8 rounded-full bg-accent" />
+              <h2 className="font-medium">{f.title}</h2>
+              <p className="mt-2 text-sm leading-relaxed text-muted">{f.text}</p>
+            </div>
+          ))}
+        </section>
       </main>
-
       <footer className="relative border-t border-line py-8 text-center text-xs text-muted">
-        UNFOLLOW PRO não é afiliado ao Instagram ou à Meta. Seus arquivos nunca saem do seu dispositivo.
+        UNFOLLOW PRO não é afiliado ao Instagram ou à Meta.
       </footer>
     </div>
   );

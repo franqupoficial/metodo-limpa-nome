@@ -1,0 +1,182 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Contas do SaaS (nunca credenciais do Instagram) ----------
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  sessions    Session[]
+  imports     ImportBatch[]
+  reviewItems ReviewItem[]
+  segments    Segment[]
+  activities  ActivityLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ---------- Importação e comparação ----------
+
+/// Uma importação dos arquivos oficiais. Guarda apenas usernames normalizados, nunca os arquivos.
+model ImportBatch {
+  id                 String   @id @default(cuid())
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  followers          String[]
+  following          String[]
+  followersCount     Int
+  followingCount     Int
+  notFollowingBack   Int
+  /// Nomes dos arquivos e estatísticas de validação (duplicados, inválidos).
+  details            Json
+  createdAt          DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+enum ReviewStatus {
+  PENDING     // aguardando decisão
+  KEEP        // manter seguindo (lista de exceções)
+  UNFOLLOWED  // usuário informou que deixou de seguir no Instagram
+}
+
+/// Perfil que o usuário segue e não o segue de volta, com a decisão de revisão.
+model ReviewItem {
+  id           String       @id @default(cuid())
+  userId       String
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  username     String
+  status       ReviewStatus @default(PENDING)
+  /// true quando o perfil aparece como "não segue de volta" na importação mais recente.
+  current      Boolean      @default(true)
+  followedAt   DateTime?
+  firstSeenAt  DateTime     @default(now())
+  lastSeenAt   DateTime     @default(now())
+  statusAt     DateTime?
+
+  @@unique([userId, username])
+  @@index([userId, current, status])
+}
+
+// ---------- Segmentação ----------
+
+model Segment {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  description String   @default("")
+  presetKey   String?
+  createdAt   DateTime @default(now())
+
+  profiles SegmentProfile[]
+
+  @@unique([userId, name])
+}
+
+enum SegmentProfileStatus {
+  TO_REVIEW  // a avaliar
+  TO_FOLLOW  // selecionado para seguir
+  FOLLOWED   // usuário informou que seguiu no Instagram
+  DISCARDED  // descartado
+}
+
+enum ProfileSource {
+  MANUAL // digitado ou colado
+  CSV    // arquivo CSV/TXT
+}
+
+model SegmentProfile {
+  id        String               @id @default(cuid())
+  segmentId String
+  segment   Segment              @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  username  String
+  status    SegmentProfileStatus @default(TO_REVIEW)
+  note      String               @default("")
+  source    ProfileSource        @default(MANUAL)
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+
+  @@unique([segmentId, username])
+  @@index([segmentId, status])
+}
+
+// ---------- Monitoramento ----------
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+  CANCELLED
+}
+
+model Job {
+  id          String    @id @default(cuid())
+  type        String
+  /// Integração responsável; se estiver pausada, o job não é executado.
+  provider    String    @default("internal")
+  payload     Json      @default("{}")
+  status      JobStatus @default(QUEUED)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(3)
+  runAt       DateTime  @default(now())
+  lockedAt    DateTime?
+  lockedBy    String?
+  lastError   String?
+  userId      String?
+  createdAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
+  @@index([status, runAt])
+  @@index([provider, status])
+}
+
+/// Estado de cada integração (disjuntor). Pausada → nenhum job dela roda até reativação manual.
+model IntegrationState {
+  provider     String    @id
+  paused       Boolean   @default(false)
+  pausedReason String?
+  pausedAt     DateTime?
+  updatedAt    DateTime  @updatedAt
+}
+
+enum LogLevel {
+  INFO
+  WARN
+  ERROR
+}
+
+model ActivityLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  level     LogLevel @default(INFO)
+  message   String
+  meta      Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([type, createdAt])
+}

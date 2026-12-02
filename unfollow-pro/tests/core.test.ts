@@ -130,3 +130,16 @@ test("CSV: cabeçalho, BOM, datas e escape", () => {
   assert.equal(lines[2], "teste.y;https://www.instagram.com/teste.y/;");
   assert.equal(profilesToCsv([]), "﻿username;perfil;seguindo_desde\r\n");
 });
+
+test("lista de usernames: texto livre, links e CSVs (inclusive os exportados pelo app)", async () => {
+  const { parseUsernameList } = await import("../src/lib/instagram/usernameList");
+  const free = parseUsernameList("@Ana.B ana.b, carlos_1;https://instagram.com/_u/dani/\ninválido!!");
+  assert.deepEqual(free.usernames, ["ana.b", "carlos_1", "dani"]);
+  assert.equal(free.duplicates, 1);
+  assert.deepEqual(free.invalid, ["inválido!!"]);
+  const exported = "﻿username;perfil;seguindo_desde;status\r\nteste_x;https://www.instagram.com/teste_x/;22/07/2023;Manter\r\n";
+  assert.deepEqual(parseUsernameList(exported).usernames, ["teste_x"]);
+  const segmentCsv = "username;perfil;status;nota;voce_segue;segue_voce\nloja;https://www.instagram.com/loja/;Seguir;Contato;sim;não\n";
+  assert.deepEqual(parseUsernameList(segmentCsv).usernames, ["loja"]);
+  assert.equal(parseUsernameList("a b c d", 2).usernames.length, 2);
+});
