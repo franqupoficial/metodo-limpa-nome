@@ -3,6 +3,7 @@ import { logActivity } from "../activity";
 import { decrypt, encrypt, hasEncryptionKey } from "../crypto";
 import { appConfig, exchangeCode, fetchProfile, refreshToken, type FetchLike } from "../instagram-api/client";
 import { SessionExpiredError } from "../instagram-api/errors";
+import { errorMessage } from "../security/redact";
 
 export const META_PROVIDER = "meta-instagram-api";
 export const SYNC_EVERY_HOURS = 6;
@@ -58,7 +59,7 @@ export async function disconnect(userId: string) {
 }
 
 async function markExpired(userId: string, message: string) {
-  await db.instagramConnection.update({ where: { userId }, data: { status: "EXPIRED", lastError: message } });
+  await db.instagramConnection.update({ where: { userId }, data: { status: "EXPIRED", lastError: errorMessage(message) } });
   await logActivity({ userId, type: "connection.expired", level: "WARN", message: `Sessão do Instagram expirada: reconecte a conta. (${message})` });
 }
 
@@ -86,7 +87,7 @@ export async function syncConnection(userId: string, f: FetchLike = fetch) {
       await markExpired(userId, e.message);
       return null;
     }
-    await db.instagramConnection.update({ where: { userId }, data: { lastError: e instanceof Error ? e.message : String(e) } });
+    await db.instagramConnection.update({ where: { userId }, data: { lastError: errorMessage(e) } });
     throw e;
   }
 }

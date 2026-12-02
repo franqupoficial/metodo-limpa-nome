@@ -5,6 +5,7 @@ import { logActivity } from "../activity";
 import { normalizeUsername } from "../instagram/username";
 import { executorFor } from "../integrations/actions";
 import { enqueue } from "../queue/queue";
+import { followingListValidator } from "../engine/validators";
 
 export const ACTION_TYPE_LABEL: Record<ActionType, string> = { FOLLOW: "Seguir", UNFOLLOW: "Deixar de seguir" };
 export const ACTION_STATUS_LABEL: Record<ActionStatus, string> = {
@@ -22,6 +23,23 @@ export const ACTIVE: ActionStatus[] = ["PENDING", "RUNNING", "AWAITING_CONFIRMAT
 export const MAX_PER_SUBMISSION = 1000;
 
 export class ActionError extends Error {}
+
+/**
+ * Mantém `completedAt` dos lotes consistente: preenchida quando nenhuma ação está pendente,
+ * em execução ou aguardando confirmação; limpa se uma ação volta para a fila.
+ */
+export async function refreshBatchCompletion(batchIds: Array<string | null | undefined>) {
+  const ids = [...new Set(batchIds.filter((b): b is string => !!b))];
+  for (const id of ids) {
+    const open = await db.relationshipAction.count({ where: { batchId: id, status: { in: ["PENDING", "RUNNING", "AWAITING_CONFIRMATION"] } } });
+    if (open > 0) {
+      await db.actionBatch.updateMany({ where: { id, NOT: { completedAt: null } }, data: { completedAt: null } });
+    } else {
+      const last = await db.relationshipAction.findFirst({ where: { batchId: id }, orderBy: { updatedAt: "desc" }, select: { updatedAt: true } });
+      await db.actionBatch.updateMany({ where: { id, completedAt: null }, data: { completedAt: last?.updatedAt ?? new Date() } });
+    }
+  }
+}
 
 const dedupeKey = (userId: string, username: string) => `${userId}:${username}`;
 
@@ -187,6 +205,7 @@ export async function completeManualAction(userId: string, actionId: string, raw
       await event(tx, a.id, "failed", `Não executada: ${reason || "sem motivo informado"}.`);
     }
   });
+  await refreshBatchCompletion([a.batchId]);
   await logActivity({
     userId,
     type: outcome === "done" ? "action.executed" : "action.failed",
@@ -218,6 +237,7 @@ export async function cancelActions(userId: string, rawIds: unknown) {
       await event(tx, a.id, "cancelled", "Cancelada por você.");
     });
   }
+  await refreshBatchCompletion(targets.map((t) => t.batchId));
   if (targets.length) await logActivity({ userId, type: "action.cancelled", message: `${targets.length} ação(ões) cancelada(s).` });
   return targets.length;
 }
@@ -259,6 +279,7 @@ export async function retryActions(userId: string, rawIds: unknown) {
       else throw e;
     }
   }
+  await refreshBatchCompletion(targets.map((t) => t.batchId));
   return { requeued, skipped };
 }
 
@@ -287,7 +308,7 @@ export async function confirmWithImport(userId: string, followingList: string[])
   let notConfirmed = 0;
   const now = new Date();
   for (const a of candidates) {
-    const reflected = a.type === "FOLLOW" ? following.has(a.username) : !following.has(a.username);
+    const reflected = followingListValidator.verdict(a, following) === "confirmed";
     if (a.status === "PENDING") {
       if (!reflected) continue;
       const r = await db.relationshipAction.updateMany({ where: { id: a.id, status: "PENDING" }, data: { status: "CONFIRMED", dedupeKey: null, confirmedAt: now } });
@@ -308,6 +329,7 @@ export async function confirmWithImport(userId: string, followingList: string[])
     if (reflected) confirmed++;
     else notConfirmed++;
   }
+  await refreshBatchCompletion(candidates.map((c) => c.batchId));
   if (confirmed || notConfirmed) {
     await logActivity({ userId, type: "action.confirmation", message: `Importação confirmou ${confirmed} ação(ões); ${notConfirmed} não confirmada(s).`, meta: { confirmed, notConfirmed } });
   }
@@ -371,8 +393,11 @@ export interface BatchProgress {
   type: ActionType;
   source: ActionSource;
   createdAt: Date;
+  completedAt: Date | null;
   total: number;
   pending: number;
+  /** Executadas (aguardando confirmação, confirmadas, não confirmadas ou falhas). */
+  processed: number;
   executed: number; // aguardando confirmação
   confirmed: number;
   failed: number; // falhou ou não confirmada
@@ -399,7 +424,9 @@ export async function listBatches(userId: string, type?: ActionType, take = 10):
       type: b.type,
       source: b.source,
       createdAt: b.createdAt,
+      completedAt: b.completedAt,
       total: b.total,
+      processed: c("AWAITING_CONFIRMATION") + c("CONFIRMED") + c("NOT_CONFIRMED") + c("FAILED"),
       pending: c("PENDING") + c("RUNNING"),
       executed: c("AWAITING_CONFIRMATION"),
       confirmed: c("CONFIRMED"),
@@ -415,4 +442,18 @@ export async function cancelBatch(userId: string, batchId: string) {
     await db.relationshipAction.findMany({ where: { userId, batchId, status: "PENDING" }, select: { id: true } })
   ).map((a) => a.id);
   return ids.length ? cancelActions(userId, ids) : 0;
+}
+
+/** Lote com todas as ações e o histórico detalhado de cada uma. */
+export async function getBatch(userId: string, batchId: string) {
+  const batch = await db.actionBatch.findFirst({ where: { id: batchId, userId } });
+  if (!batch) throw new ActionError("Lote não encontrado.");
+  await refreshBatchCompletion([batch.id]);
+  const [progress] = (await listBatches(userId, undefined, 200)).filter((b) => b.id === batch.id);
+  const actions = await db.relationshipAction.findMany({
+    where: { batchId: batch.id },
+    orderBy: [{ position: "asc" }],
+    include: { events: { orderBy: { createdAt: "asc" } } },
+  });
+  return { batch: progress ?? null, actions };
 }

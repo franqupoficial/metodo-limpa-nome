@@ -1,5 +1,6 @@
 import type { LogLevel, Prisma } from "@prisma/client";
 import { db } from "./db";
+import { redact, redactJson } from "./security/redact";
 
 /** Tipos de atividade registrados. Mantidos em um só lugar para filtros e rótulos. */
 export const ACTIVITY_LABEL: Record<string, string> = {
@@ -26,6 +27,7 @@ export const ACTIVITY_LABEL: Record<string, string> = {
   "connection.disconnected": "Instagram desconectado",
   "connection.expired": "Sessão do Instagram expirada",
   "connection.error": "Falha na conexão do Instagram",
+  "connection.validated": "Validação da conexão",
   "integration.paused": "Integração pausada",
   "integration.resumed": "Integração reativada",
 };
@@ -41,9 +43,9 @@ export async function logActivity(input: {
     data: {
       userId: input.userId ?? null,
       type: input.type,
-      message: input.message,
+      message: redact(input.message),
       level: input.level ?? "INFO",
-      meta: input.meta ?? {},
+      meta: redactJson(input.meta ?? {}) as Prisma.InputJsonValue,
     },
   });
 }

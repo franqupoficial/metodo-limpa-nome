@@ -6,7 +6,7 @@ if (!process.env.DATABASE_URL?.includes("test")) {
 
 export async function resetDb() {
   await db.$executeRawUnsafe(
-    `TRUNCATE "ActionEvent","RelationshipAction","ActionBatch","InstagramConnection","ActivityLog","Job","IntegrationState","SegmentProfile","Segment","ReviewItem","ImportBatch","Session","User" CASCADE`,
+    `TRUNCATE "WorkerHeartbeat","ActionEvent","RelationshipAction","ActionBatch","InstagramConnection","ActivityLog","Job","IntegrationState","SegmentProfile","Segment","ReviewItem","ImportBatch","Session","User" CASCADE`,
   );
 }
 

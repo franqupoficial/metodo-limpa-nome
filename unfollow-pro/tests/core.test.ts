@@ -176,3 +176,21 @@ test("criptografia de tokens e tradução de erros da API oficial", async () => 
   assert.ok(mapMetaError(400, { error: { code: 100, message: "bad" } }) instanceof FatalJobError);
   assert.ok(!(mapMetaError(502, null) instanceof FatalJobError));
 });
+
+test("segurança: segredos removidos de logs e mensagens", async () => {
+  const { redact, redactJson, errorMessage } = await import("../src/lib/security/redact");
+  const s = redact("GET https://graph.instagram.com/me?fields=x&access_token=IGAAabcdefghijklmnopqrstuvwxyz123456 code=AQBx-1 password=segredo");
+  assert.ok(!s.includes("IGAAabc") && !s.includes("AQBx") && !s.includes("segredo"), s);
+  assert.ok(s.includes("fields=x"));
+  assert.equal(redact("Authorization: Bearer abc.def-ghi"), "Authorization: Bearer [REDACTED]");
+  const j = redactJson({ access_token: "tok", nested: { client_secret: "sec" }, ok: 1 });
+  assert.deepEqual(j, { access_token: "[REDACTED]", nested: { client_secret: "[REDACTED]" }, ok: 1 });
+  assert.ok(!redact("v1.AAAAAAAAAAAA.BBBBBBBBBBBB.CCCCCC").includes("AAAAAAAA"));
+  assert.equal(errorMessage(new Error("falha token=xyz")), "falha token=[REDACTED]");
+  const { defaultLimitManager } = await import("../src/lib/engine/limits");
+  assert.deepEqual([1, 2, 3, 20].map((a) => defaultLimitManager.backoffSeconds(a)), [30, 60, 120, 3600]);
+  const { followingListValidator } = await import("../src/lib/engine/validators");
+  const f = new Set(["a"]);
+  assert.equal(followingListValidator.verdict({ type: "FOLLOW", username: "a" }, f), "confirmed");
+  assert.equal(followingListValidator.verdict({ type: "UNFOLLOW", username: "a" }, f), "not_confirmed");
+});

@@ -7,6 +7,8 @@ import { db } from "../src/lib/db";
 import { handlers, RECURRING } from "../src/lib/jobs";
 import { claimNext, ensureRecurring, recoverStaleJobs, runJob } from "../src/lib/queue/queue";
 import { recoverStaleActions } from "../src/lib/actions/service";
+import { errorMessage } from "../src/lib/security/redact";
+import { beat } from "../src/lib/worker/heartbeat";
 
 const WORKER_ID = process.env.WORKER_ID || `${hostname()}-${process.pid}`;
 const IDLE_MS = 2000;
@@ -22,8 +24,13 @@ function log(msg: string) {
 async function main() {
   log("worker iniciado");
   let lastHousekeeping = 0;
+  let lastBeat = 0;
   while (!stopping) {
     try {
+      if (Date.now() - lastBeat > 15_000) {
+        await beat(WORKER_ID);
+        lastBeat = Date.now();
+      }
       if (Date.now() - lastHousekeeping > HOUSEKEEPING_MS) {
         const recovered = await recoverStaleJobs();
         if (recovered) log(`${recovered} job(s) presos devolvidos à fila`);
@@ -38,9 +45,10 @@ async function main() {
         continue;
       }
       const outcome = await runJob(job, handlers);
+      await beat(WORKER_ID, job.type);
       log(`${job.type} (${job.id}) → ${outcome}`);
     } catch (e) {
-      log(`erro no ciclo: ${e instanceof Error ? e.message : e}`);
+      log(`erro no ciclo: ${errorMessage(e)}`);
       await sleep(IDLE_MS * 5);
     }
   }

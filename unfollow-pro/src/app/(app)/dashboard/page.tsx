@@ -1,3 +1,5 @@
+import { DataStatusBanner } from "@/components/DataStatusBanner";
+import { listsDataStatus } from "@/lib/providers";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import Link from "next/link";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
@@ -33,6 +35,7 @@ export default async function Page() {
         }
       />
 
+      <DataStatusBanner status={await listsDataStatus(user.id)} />
       {imp ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Stat

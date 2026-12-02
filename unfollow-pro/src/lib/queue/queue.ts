@@ -1,10 +1,11 @@
 import type { Job, Prisma } from "@prisma/client";
 import { db } from "../db";
 import { logActivity } from "../activity";
-import { FatalJobError, PauseJobError, RestrictionError } from "./errors";
+import { FatalJobError } from "./errors";
+import { errorMessage } from "../security/redact";
+import { defaultLimitManager } from "../engine/limits";
 
 export const STALE_LOCK_MINUTES = 15;
-const BACKOFF_BASE_SECONDS = 30;
 
 export interface EnqueueOptions {
   provider?: string;
@@ -80,15 +81,16 @@ export async function runJob(job: Job, handlers: Record<string, JobHandler>) {
     await db.job.update({ where: { id: job.id }, data: { status: "DONE", finishedAt: new Date(), lockedAt: null, lastError: null } });
     return "done" as const;
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    if (e instanceof PauseJobError) {
+    const message = errorMessage(e);
+    const category = defaultLimitManager.classify(e);
+    if (category === "paused") {
       await db.job.update({
         where: { id: job.id },
         data: { status: "PAUSED", attempts: { decrement: 1 }, lockedAt: null, lockedBy: null, lastError: message },
       });
       return "paused" as const;
     }
-    if (e instanceof RestrictionError) {
+    if (category === "restricted") {
       // Não consome tentativa: o job aguarda a integração ser reativada manualmente.
       await db.job.update({
         where: { id: job.id },
@@ -97,7 +99,7 @@ export async function runJob(job: Job, handlers: Record<string, JobHandler>) {
       await pauseIntegration(job.provider, message);
       return "paused" as const;
     }
-    const final = e instanceof FatalJobError || job.attempts >= job.maxAttempts;
+    const final = category === "fatal" || job.attempts >= job.maxAttempts;
     if (final) {
       await db.job.update({ where: { id: job.id }, data: { status: "FAILED", finishedAt: new Date(), lockedAt: null, lastError: message } });
       await logActivity({
@@ -109,7 +111,7 @@ export async function runJob(job: Job, handlers: Record<string, JobHandler>) {
       });
       return "failed" as const;
     }
-    const delay = BACKOFF_BASE_SECONDS * 2 ** (job.attempts - 1);
+    const delay = defaultLimitManager.backoffSeconds(job.attempts);
     await db.job.update({
       where: { id: job.id },
       data: { status: "QUEUED", runAt: new Date(Date.now() + delay * 1000), lockedAt: null, lockedBy: null, lastError: message },

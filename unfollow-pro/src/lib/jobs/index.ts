@@ -1,7 +1,8 @@
 import { db } from "../db";
 import { purgeExpiredSessions } from "../auth/service";
 import { runRelationshipActionJob } from "../actions/executor-job";
-import { META_PROVIDER, refreshConnectionToken, SYNC_EVERY_HOURS, syncConnection } from "../connection/service";
+import { META_PROVIDER, refreshConnectionToken, SYNC_EVERY_HOURS } from "../connection/service";
+import { metaApiProvider } from "../providers";
 import { FatalJobError } from "../queue/errors";
 import { enqueue, type JobHandler } from "../queue/queue";
 
@@ -22,7 +23,7 @@ export const handlers: Record<string, JobHandler> = {
   },
   "relationship.action": runRelationshipActionJob,
   "instagram.sync": async (payload) => {
-    await syncConnection(userIdOf(payload));
+    await metaApiProvider.sync!(userIdOf(payload));
   },
   "instagram.refresh_token": async (payload) => {
     await refreshConnectionToken(userIdOf(payload));

@@ -1,4 +1,4 @@
-# UNFOLLOW PRO — 0.3
+# UNFOLLOW PRO — 0.4
 
 SaaS para gestão de follow/unfollow no Instagram: conexão oficial da conta, classificação completa dos relacionamentos,
 fila de ações de follow/unfollow com execução assistida e confirmação pelos dados oficiais, segmentos por nicho e dashboard.
@@ -72,6 +72,30 @@ A exportação do Instagram é gerada no momento do pedido. A cada importação,
 **Confirmada** se os dados refletem o resultado e **Não confirmada** se não refletem (podem ser recolocadas na fila).
 Ações pendentes que os dados já mostram como feitas são confirmadas sem execução.
 
+## Novidades da 0.4
+
+- **Camada de provedores de dados** (`src/lib/providers`): cada provedor declara o que fornece (`complete`, `counts_only`, `none`),
+  se sincroniza sozinho e sua disponibilidade. Hoje: exportação oficial (listas completas, manual) e API oficial (totais,
+  automática pelo worker). As telas mostram **origem, data/hora da última sincronização e nível de atualização**; quando os
+  totais oficiais mais recentes divergem das listas importadas, as listas são marcadas como **incompletas em relação ao
+  estado atual** — nunca apresentadas como completas.
+- **Contratos do motor** (`src/lib/engine`): `FollowExecutor`, `UnfollowExecutor`, `SessionManager` (implementado para o
+  OAuth oficial), `ResultValidator` (validador pela lista oficial de seguindo), `LimitManager` (classificação de erros e espera
+  exponencial, usado pela fila e pelo job de ações). Executores autorizados se conectam com `registerFollowExecutor()` /
+  `registerUnfollowExecutor()` sem alterar worker, filas ou lotes.
+- **Centrais de follow e unfollow** com a lista de candidatos (você não segue de volta / não seguem de volta), filtros
+  (não processados, na fila, já processados, todos), busca por usuário, ordenação (A–Z, Z–A, tempo seguindo), ocultar
+  "Manter", identificação de perfis já processados e bloqueio de seleção de perfis com ação ativa.
+- **Lotes**: identificador, tipo, total, pendentes, processadas, confirmadas, falhas, canceladas, **criação e conclusão
+  persistidas** (`completedAt`, reaberta se uma ação volta à fila) e página de detalhe com histórico de cada ação.
+- **Diagnóstico** (`/integracoes`): sessão (estado real, conta, tipo, validade do token, validação sob demanda), origem dos
+  dados, executores, **worker online/offline** (sinal de vida a cada 15 s), capacidades, erros recentes e dependências externas.
+- **Segurança**: remoção de tokens, segredos, códigos OAuth, senhas e cookies de logs, erros persistidos e saída do worker
+  (`src/lib/security/redact.ts`); estados de carregamento e de erro nas páginas.
+
+**Busca por nome:** os arquivos oficiais e a API não fornecem nome de exibição dos perfis de seguidores/seguindo; a busca é
+por usuário (@username).
+
 ## Arquitetura
 
 ```
@@ -96,6 +120,10 @@ src/lib/
   auth/                     senha, sessão, administradores
   imports/ review/ segments/ dashboard/   serviços de domínio (banco)
   integrations/             registro de capacidades (dinâmico) e contrato/registro de executores
+  engine/                   contratos do motor: executores, sessão, validador, limites
+  providers/                provedores de dados de relacionamento e estado das listas
+  security/                 remoção de segredos em logs e erros
+  worker/                   sinal de vida do worker
   queue/ jobs/              fila, disjuntor por integração e tarefas
 worker/index.ts             worker contínuo
 deploy/                     systemd (web e worker) e Nginx

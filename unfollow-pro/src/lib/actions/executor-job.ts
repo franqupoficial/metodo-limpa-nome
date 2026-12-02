@@ -2,8 +2,11 @@ import type { Job, Prisma } from "@prisma/client";
 import { db } from "../db";
 import { logActivity } from "../activity";
 import { executorFor } from "../integrations/actions";
-import { SessionExpiredError } from "../instagram-api/errors";
-import { FatalJobError, PauseJobError, RestrictionError } from "../queue/errors";
+import { refreshBatchCompletion } from "./service";
+import { FatalJobError, PauseJobError } from "../queue/errors";
+import { defaultLimitManager } from "../engine/limits";
+import { metaSessionManager } from "../engine/sessions";
+import { errorMessage } from "../security/redact";
 
 async function event(actionId: string, kind: string, message: string) {
   await db.actionEvent.create({ data: { actionId, kind, message } });
@@ -42,25 +45,28 @@ export async function runRelationshipActionJob(payload: Prisma.JsonValue, job: J
   try {
     await executor.execute({ actionId: action.id, type: action.type, userId: action.userId, username: action.username });
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    if (e instanceof SessionExpiredError) {
+    const message = errorMessage(e);
+    const category = defaultLimitManager.classify(e);
+    if (category === "session_expired") {
       await db.relationshipAction.update({ where: { id: action.id }, data: { status: "PENDING", lastError: message } });
       await event(action.id, "session_expired", "Sessão expirada: fila pausada até a reconexão.");
       await db.user.update({ where: { id: action.userId }, data: { actionsPaused: true } });
       await db.job.updateMany({ where: { userId: action.userId, type: "relationship.action", status: "QUEUED" }, data: { status: "PAUSED" } });
-      await db.instagramConnection.updateMany({ where: { userId: action.userId }, data: { status: "EXPIRED", lastError: message } });
+      await metaSessionManager.markExpired(action.userId, message);
       await logActivity({ userId: action.userId, type: "connection.expired", level: "WARN", message: "Sessão expirada durante a execução. Fila pausada; reconecte e retome." });
       throw new PauseJobError(message);
     }
-    const final = e instanceof FatalJobError || (!(e instanceof RestrictionError) && job.attempts >= job.maxAttempts);
+    const final = category === "fatal" || (category !== "restricted" && job.attempts >= job.maxAttempts);
     await db.relationshipAction.update({
       where: { id: action.id },
       data: final ? { status: "FAILED", dedupeKey: null, lastError: message } : { status: "PENDING", lastError: message },
     });
-    await event(action.id, final ? "failed" : "error", final ? `Falhou: ${message}` : `Erro: ${message}. ${e instanceof RestrictionError ? "Integração pausada." : "Nova tentativa agendada."}`);
+    if (final) await refreshBatchCompletion([action.batchId]);
+    await event(action.id, final ? "failed" : "error", final ? `Falhou: ${message}` : `Erro: ${message}. ${category === "restricted" ? "Integração pausada." : "Nova tentativa agendada."}`);
     throw e;
   }
 
   await db.relationshipAction.update({ where: { id: action.id }, data: { status: "AWAITING_CONFIRMATION", executedAt: new Date(), lastError: null } });
   await event(action.id, "executed", `Executada por ${executor.key}. Aguardando confirmação na próxima importação.`);
+  await refreshBatchCompletion([action.batchId]);
 }

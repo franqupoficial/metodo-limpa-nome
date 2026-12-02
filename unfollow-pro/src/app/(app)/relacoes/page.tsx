@@ -1,3 +1,5 @@
+import { DataStatusBanner } from "@/components/DataStatusBanner";
+import { listsDataStatus } from "@/lib/providers";
 import Link from "next/link";
 import { RelationshipList } from "@/components/RelationshipList";
 import { btn, dateTime, Empty, nf, PageHeader } from "@/components/ui";
@@ -48,6 +50,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
         description={`Importação de ${dateTime.format(rel.importedAt)}${rel.previousImportedAt ? `, comparada com ${dateTime.format(rel.previousImportedAt)}` : ""}.`}
         actions={<Link href="/importar" className={btn.secondary}>Nova importação</Link>}
       />
+      <DataStatusBanner status={await listsDataStatus(user.id)} />
       <nav className="mb-4 flex gap-1 overflow-x-auto rounded-2xl border border-line bg-panel p-2">
         {TABS.map((t) => (
           <Link

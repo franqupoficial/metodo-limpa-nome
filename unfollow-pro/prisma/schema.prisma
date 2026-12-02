@@ -54,6 +54,8 @@ model ImportBatch {
   notFollowingBack   Int
   /// Nomes dos arquivos e estatísticas de validação (duplicados, inválidos).
   details            Json
+  /// Provedor que forneceu as listas (ver src/lib/providers).
+  source             String   @default("file-export")
   createdAt          DateTime @default(now())
 
   @@index([userId, createdAt])
@@ -293,10 +295,21 @@ model ActionBatch {
   user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   type      ActionType
   source    ActionSource
-  total     Int          @default(0)
-  createdAt DateTime     @default(now())
+  total       Int          @default(0)
+  createdAt   DateTime     @default(now())
+  /// Preenchida quando nenhuma ação do lote está pendente, em execução ou aguardando confirmação.
+  completedAt DateTime?
 
   actions RelationshipAction[]
 
   @@index([userId, createdAt])
+}
+
+/// Sinal de vida de cada worker, para o diagnóstico em /integracoes.
+model WorkerHeartbeat {
+  workerId    String   @id
+  startedAt   DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+  processed   Int      @default(0)
+  lastJobType String?
 }

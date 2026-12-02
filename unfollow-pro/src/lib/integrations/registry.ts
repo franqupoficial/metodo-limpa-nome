@@ -45,11 +45,11 @@ export function getIntegrations(): IntegrationDescriptor[] {
     },
     {
       key: "meta-instagram-api",
-      name: "Conexão oficial (Business Login for Instagram)",
+      name: "App oficial da Meta (Business Login for Instagram)",
       status: meta.ok ? "active" : "not_configured",
       capabilities: meta.ok ? ["account_metrics"] : [],
       description: meta.ok
-        ? "Conecta contas Business/Creator via OAuth e sincroniza os totais oficiais. Não fornece listas nem ações de follow/unfollow."
+        ? "Configurado no servidor: permite conectar contas Business/Creator e sincronizar os totais oficiais. O estado da SUA conexão aparece acima. Não fornece listas nem follow/unfollow."
         : `Requer configuração no servidor: ${meta.missing.join(", ")}. Disponível apenas para contas Business/Creator.`,
       docsUrl: "https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login",
     },

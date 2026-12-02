@@ -2,6 +2,10 @@ import Link from "next/link";
 import { ActionCenter } from "@/components/ActionCenter";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { BatchList } from "@/components/BatchList";
+import { CandidateList } from "@/components/CandidateList";
+import { DataStatusBanner } from "@/components/DataStatusBanner";
+import { getCandidates } from "@/lib/actions/candidates";
+import { listsDataStatus } from "@/lib/providers";
 import { btn, PageHeader, Stat, nf } from "@/components/ui";
 import { actionStats, listActions, listBatches, nextManualAction } from "@/lib/actions/service";
 import { requireUser } from "@/lib/auth/session";
@@ -19,11 +23,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   const user = await requireUser();
   const { tipo = "" } = await searchParams;
   const view = VIEWS.find((v) => v.key === tipo) ?? VIEWS[0];
-  const [all, stats, next, batches] = await Promise.all([
+  const [all, stats, next, batches, candidates, dataStatus] = await Promise.all([
     listActions(user.id),
     actionStats(user.id),
     nextManualAction(user.id, view.type),
     listBatches(user.id, view.type),
+    view.type ? getCandidates(user.id, view.type) : Promise.resolve(null),
+    listsDataStatus(user.id),
   ]);
   const rows = view.type ? all.filter((r) => r.type === view.type) : all;
   const pendingOf = (t?: "FOLLOW" | "UNFOLLOW") => all.filter((r) => (!t || r.type === t) && (r.status === "PENDING" || r.status === "RUNNING")).length;
@@ -32,7 +38,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
     id: r.id, type: r.type, username: r.username, status: r.status, mode: r.mode, lastError: r.lastError, updatedAt: r.updatedAt,
     events: r.events.map((e) => ({ id: e.id, kind: e.kind, message: e.message, createdAt: e.createdAt })),
   });
-  const pick = view.type === "FOLLOW" ? "/relacoes?tab=fas" : "/relacoes?tab=nao-seguem";
+  const pick = view.type ? "#selecionar" : "/relacoes";
   return (
     <>
       <AutoRefresh />
@@ -66,7 +72,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
         <Stat label="Confirmadas" value={nf.format(rows.filter((r) => r.status === "CONFIRMED").length)} highlight />
         <Stat label="Falhas" value={nf.format(rows.filter((r) => r.status === "FAILED" || r.status === "NOT_CONFIRMED").length)} />
       </div>
+      {view.type && <DataStatusBanner status={dataStatus} />}
       <div className="space-y-4">
+        {view.type && candidates && <CandidateList type={view.type} rows={candidates.items} />}
+        {view.type && !candidates && (
+          <p className="rounded-2xl border border-dashed border-line px-6 py-8 text-center text-sm text-muted">
+            Nenhuma lista disponível. <Link href="/importar" className="text-accent hover:underline">Importe as listas</Link> para identificar os perfis.
+          </p>
+        )}
         <ActionCenter key={view.key} rows={rows.map(map)} paused={stats.paused} next={next ? map({ ...next, events: [] }) : null} />
         <BatchList batches={batches} />
       </div>

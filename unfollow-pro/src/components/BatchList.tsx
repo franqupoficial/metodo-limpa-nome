@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useTransition } from "react";
 import { cancelBatchAction } from "@/app/(app)/acoes/actions";
 import type { BatchProgress } from "@/lib/actions/service";
@@ -21,9 +22,13 @@ export function BatchList({ batches }: { batches: BatchProgress[] }) {
           return (
             <li key={b.id} className="rounded-xl bg-panel-2 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span>
-                  {TYPE[b.type]} · {nf.format(b.total)} perfil(is) <span className="text-muted">· {SOURCE[b.source]} · {dateTime.format(b.createdAt)}</span>
-                </span>
+                <Link href={`/acoes/lotes/${b.id}`} className="hover:text-accent">
+                  {TYPE[b.type]} · {nf.format(b.total)} perfil(is){" "}
+                  <span className="text-muted">
+                    · {SOURCE[b.source]} · criado {dateTime.format(b.createdAt)}
+                    {b.completedAt ? ` · concluído ${dateTime.format(b.completedAt)}` : " · em andamento"}
+                  </span>
+                </Link>
                 {b.pending > 0 && (
                   <button type="button" disabled={pending} onClick={() => start(async () => { await cancelBatchAction(b.id); })} className={btn.ghost}>
                     Cancelar pendentes
@@ -37,7 +42,7 @@ export function BatchList({ batches }: { batches: BatchProgress[] }) {
                 <div className="bg-white/20" style={{ width: pct(b.cancelled) }} />
               </div>
               <p className="mt-1.5 text-xs text-muted">
-                {nf.format(b.pending)} pendente(s) · {nf.format(b.executed)} aguardando confirmação · {nf.format(b.confirmed)} confirmada(s) ·{" "}
+                {nf.format(b.processed)}/{nf.format(b.total)} processada(s) · {nf.format(b.pending)} pendente(s) · {nf.format(b.executed)} aguardando confirmação · {nf.format(b.confirmed)} confirmada(s) ·{" "}
                 {nf.format(b.failed)} falha(s) · {nf.format(b.cancelled)} cancelada(s)
               </p>
             </li>

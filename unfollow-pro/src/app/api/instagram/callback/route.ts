@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { completeConnection } from "@/lib/connection/service";
 import { logActivity } from "@/lib/activity";
+import { errorMessage } from "@/lib/security/redact";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,7 @@ export async function GET(req: Request) {
     await completeConnection(user.id, code);
     return back("ok=1");
   } catch (e) {
-    await logActivity({ userId: user.id, type: "connection.error", level: "ERROR", message: `Falha ao conectar: ${e instanceof Error ? e.message : e}` });
+    await logActivity({ userId: user.id, type: "connection.error", level: "ERROR", message: `Falha ao conectar: ${errorMessage(e)}` });
     return back("erro=falha");
   }
 }

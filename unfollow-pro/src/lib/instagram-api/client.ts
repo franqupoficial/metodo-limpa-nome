@@ -1,4 +1,5 @@
 import { mapMetaError, type MetaErrorBody } from "./errors";
+import { errorMessage } from "../security/redact";
 
 /**
  * Cliente da API oficial "Instagram API with Instagram Login" (Business Login for Instagram).
@@ -32,7 +33,7 @@ async function call<T>(f: FetchLike, url: string, init?: RequestInit): Promise<T
   try {
     res = await f(url, { ...init, signal: AbortSignal.timeout(15_000) });
   } catch (e) {
-    throw new Error(`Falha de rede ao acessar a API do Instagram: ${e instanceof Error ? e.message : e}`);
+    throw new Error(`Falha de rede ao acessar a API do Instagram: ${errorMessage(e)}`);
   }
   const text = await res.text();
   let body: unknown = null;
